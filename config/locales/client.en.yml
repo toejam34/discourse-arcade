@@ -1,0 +1,51 @@
+en:
+  admin_js:
+    admin:
+      site_settings:
+        categories:
+          arcade: "Arcade"
+      logs:
+        staff_actions:
+          actions:
+            arcade_scores_removed: "remove arcade scores"
+  js:
+    arcade:
+      title: "Arcade"
+      sidebar_title: "Play games and climb the scoreboards"
+      intro: "Pick a game, set a score and see where you land on the board."
+      no_champion: "No scores yet. Be the first."
+      your_best: "Your best: %{score} (position %{position})"
+      canvas_label: "Game screen"
+      play: "Play"
+      play_again: "Play again"
+      pause: "Pause"
+      paused: "Paused"
+      resume: "Carry on"
+      game_over: "Game over"
+      personal_best: "New personal best!"
+      saving: "Saving your score…"
+      try_saving_again: "Try saving again"
+      sound_on: "Turn sound on"
+      sound_off: "Turn sound off"
+      scoreboard: "Scoreboard"
+      remove_scores: "Remove this member's scores"
+      remove_scores_confirm: "Remove every score %{username} has for this game? This can't be undone."
+      periods:
+        all: "All time"
+        month: "This month"
+        week: "This week"
+      empty:
+        all: "No scores yet. Be the first on the board."
+        month: "No scores this month yet."
+        week: "No scores this week yet."
+      actions:
+        left: "Turn left"
+        right: "Turn right"
+        thrust: "Thrust"
+        fire: "Fire"
+        jump: "Jump to a random place"
+      games:
+        turbo-rocks:
+          name: "Turbo Rocks"
+          description: "Blast the rocks, dodge the pieces and watch out for saucers."
+          controls: "Arrows or A/D to turn, up or W to boost, space to fire, down or S to jump somewhere random, P to pause."

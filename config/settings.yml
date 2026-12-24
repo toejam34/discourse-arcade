@@ -1,0 +1,13 @@
+arcade:
+  arcade_enabled:
+    default: false
+    client: true
+  arcade_allowed_groups:
+    default: "1|2|10" # admins, moderators, trust_level_0 (every member)
+    type: group_list
+    list_type: compact
+    allow_any: false
+    refresh: true
+    validator: "AtLeastOneGroupValidator"
+    depends_on:
+      - arcade_enabled

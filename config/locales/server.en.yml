@@ -1,0 +1,7 @@
+en:
+  site_settings:
+    arcade_enabled: "Turn on the arcade at /arcade"
+    arcade_allowed_groups: "Groups whose members can play and see scoreboards. Signed-out visitors can never play. Set this to admins only to try the arcade out before opening it to everyone."
+  arcade:
+    errors:
+      score_refused: "That score couldn't be saved."

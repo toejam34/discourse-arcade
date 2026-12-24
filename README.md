@@ -1,0 +1,93 @@
+# Discourse Arcade
+
+An arcade of browser games for a Discourse forum. Only signed-in members can
+play, and every game has a scoreboard for all time, this month and this week.
+
+The first game is **Turbo Rocks**: fly through a field of rocks, blast them
+into smaller ones, and watch out for saucers. It works with a keyboard or on a
+touch screen.
+
+## Install
+
+1. Add the plugin to `containers/app.yml`, next to your other plugins:
+
+   ```yaml
+   hooks:
+     after_code:
+       - exec:
+           cd: $home/plugins
+           cmd:
+             - git clone https://github.com/toejam34/discourse-arcade.git
+   ```
+
+2. Rebuild: `./launcher rebuild app`
+3. In the site settings, turn on `arcade_enabled`.
+
+To try it before your members see it, first set `arcade_allowed_groups` to
+`admins`. Set it back to include `trust_level_0` to open it to everyone.
+
+## Scores
+
+- Each member appears once on a scoreboard, with their best score.
+- The server records when a game starts. It takes one score for each game, and
+  refuses a score that is too high for the time played. This stops simple
+  cheating. The games run in the browser, so a determined cheat can still get
+  a believable false score through.
+- Staff can remove a member's scores for a game with the bin icon on the
+  scoreboard. This is recorded in the staff action log.
+
+## Add a game
+
+A game needs these three entries, all under the same key, such as `my-game`:
+
+1. **Server:** add it to `ALL` in `lib/discourse_arcade/games.rb`, with limits
+   for believable scores. This also gives it its scoreboard. A game that isn't
+   listed here can't be started.
+2. **Browser:** add `assets/javascripts/discourse/lib/arcade/games/my-game.js`
+   and one line for it in `lib/arcade/registry.js`.
+3. **Text:** add its name, description and controls under `arcade.games` in
+   `config/locales/client.en.yml`, and any new touch actions under
+   `arcade.actions`.
+
+The game file exports a class like this. Timing, pausing, input, screen size,
+starting, saving scores and scoreboards are done for you.
+
+```js
+export default class MyGame {
+  // Which keys do what. The names are up to you.
+  static keys = { Space: "jump" };
+
+  // Buttons for touch screens. New icons must also be listed in plugin.rb.
+  static touch = [{ action: "jump", icon: "angles-up", side: "right" }];
+
+  // The size of the playing field in the game's own units.
+  static size({ portrait }) {
+    return portrait
+      ? { width: 640, height: 780 }
+      : { width: 960, height: 640 };
+  }
+
+  score = 0; // a whole number, higher is better
+  over = false; // set to true to end the game and save the score
+
+  constructor({ width, height, random = Math.random, sound = null }) {}
+
+  // Called 60 times a second. `held` and `pressed` are Sets of action names.
+  step(dt, { held, pressed }) {}
+
+  // Called for every frame, with a canvas 2D context.
+  draw(context) {}
+}
+```
+
+For a picture in the arcade, add an image to `public/images` and a
+`--my-game` rule next to the one for Turbo Rocks in `arcade.scss`.
+
+## Tests
+
+From a Discourse checkout with this plugin in `plugins/`:
+
+```sh
+bin/rspec plugins/discourse-arcade/spec
+bin/qunit --standalone plugins/discourse-arcade/test/javascripts
+```
