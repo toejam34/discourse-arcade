@@ -95,8 +95,9 @@ For music, set `static music` to a song. Songs are written as text in
 files. Only use tunes you wrote or have the rights to.
 
 The voice clips for Turbo Epochs are in `public/audio/turbo-epochs`, one for
-each message. They were made with [eSpeak NG](https://github.com/espeak-ng/espeak-ng)
-and reduced to low-quality sound to suit the period. To use a real voice,
+each message. They were made with the
+[Kokoro](https://github.com/thewh1teagle/kokoro-onnx) text-to-speech model and
+given a slightly low-quality sound to suit the period. To use a real voice,
 record the same lines and save them as MP3 files under the same names.
 
 For a picture in the arcade, add an image to `public/images` and a
