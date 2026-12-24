@@ -1,10 +1,19 @@
+import Music, { noiseBuffer } from "./music.js";
+
+const LOOK_AHEAD = 0.3;
+const CHECK_EVERY = 100;
+
 // Small synthesised sounds, so games need no audio files.
 export default class Sound {
   #context = null;
   #noise = null;
+  #music = null;
+  #timer = null;
 
-  constructor({ muted = false } = {}) {
+  constructor({ muted = false, musicOn = true } = {}) {
     this.muted = muted;
+    this.musicOn = musicOn;
+    this.song = null;
   }
 
   // Browsers only allow sound after a click or key press, so call this then.
@@ -24,6 +33,19 @@ export default class Sound {
   setMuted(muted) {
     this.muted = muted;
     this.unlock();
+    this.#syncMusic();
+  }
+
+  setMusicOn(musicOn) {
+    this.musicOn = musicOn;
+    this.#syncMusic();
+  }
+
+  // Loops a song until it is replaced, or stopped with null. Playing the same
+  // song again carries on where it stopped.
+  playSong(song) {
+    this.song = song;
+    this.#syncMusic();
   }
 
   tone({ from, to = from, seconds = 0.1, type = "square", volume = 0.08 }) {
@@ -63,6 +85,7 @@ export default class Sound {
   }
 
   destroy() {
+    this.playSong(null);
     this.#context?.close().catch(() => {});
     this.#context = null;
   }
@@ -85,17 +108,25 @@ export default class Sound {
   }
 
   #noiseBuffer(context) {
-    if (!this.#noise) {
-      this.#noise = context.createBuffer(
-        1,
-        context.sampleRate,
-        context.sampleRate
-      );
-      const samples = this.#noise.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) {
-        samples[i] = Math.random() * 2 - 1;
-      }
+    return (this.#noise ??= noiseBuffer(context));
+  }
+
+  #syncMusic() {
+    clearInterval(this.#timer);
+    this.#music?.stop();
+
+    const context = this.#context;
+    if (!context || !this.song || this.muted || !this.musicOn) {
+      return;
     }
-    return this.#noise;
+
+    if (this.#music?.song !== this.song) {
+      this.#music = new Music(context, this.song, this.#noiseBuffer(context));
+    }
+    this.#music.start();
+    const schedule = () =>
+      this.#music.scheduleUntil(context.currentTime + LOOK_AHEAD);
+    schedule();
+    this.#timer = setInterval(schedule, CHECK_EVERY);
   }
 }

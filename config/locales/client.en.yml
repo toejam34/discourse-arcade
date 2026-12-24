@@ -27,6 +27,8 @@ en:
       try_saving_again: "Try saving again"
       sound_on: "Turn sound on"
       sound_off: "Turn sound off"
+      music_on: "Turn music on"
+      music_off: "Turn music off"
       scoreboard: "Scoreboard"
       remove_scores: "Remove this member's scores"
       remove_scores_confirm: "Remove every score %{username} has for this game? This can't be undone."
@@ -49,3 +51,7 @@ en:
           name: "Turbo Rocks"
           description: "Blast the rocks, dodge the pieces and watch out for saucers."
           controls: "Arrows or A/D to turn, up or W to boost, space to fire, down or S to jump somewhere random, P to pause."
+        turbo-defence:
+          name: "Turbo Defence"
+          description: "Missiles are falling on six cities. Blow them up before they land."
+          controls: "Point and click to fire from the nearest base. Or aim with the arrows or WASD, fire with space, or pick a base with 1, 2 and 3. P to pause."

@@ -3,14 +3,18 @@ import Runner from "discourse/plugins/discourse-arcade/discourse/lib/arcade/runn
 
 class FakeGame {
   static keys = { Space: "fire", KeyG: "left" };
+  static usesPointer = true;
+
   width = 100;
   height = 100;
   score = 0;
   over = false;
   steps = [];
+  taps = [];
 
-  step(_, { held, pressed }) {
+  step(_, { held, pressed, taps }) {
     this.steps.push({ held: [...held], pressed: [...pressed] });
+    this.taps.push(...taps);
   }
 
   draw() {}
@@ -64,6 +68,17 @@ module("Discourse Arcade | Unit | runner", function (hooks) {
     document.removeEventListener("keydown", listener);
 
     assert.deepEqual(seen, ["KeyZ", "KeyG"]);
+  });
+
+  test("clicks arrive once, in the game's own units", function (assert) {
+    const { canvas } = this.runner;
+    canvas.getBoundingClientRect = () => new DOMRect(10, 20, 200, 400);
+    canvas.dispatchEvent(
+      new PointerEvent("pointerdown", { clientX: 60, clientY: 120, button: 0 })
+    );
+    this.runner.advance(2.5 / 60);
+
+    assert.deepEqual(this.game.taps, [{ x: 25, y: 25 }]);
   });
 
   test("a long gap does not fast-forward the game", function (assert) {

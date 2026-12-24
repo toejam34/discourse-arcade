@@ -17,6 +17,7 @@ import Runner from "../lib/arcade/runner.js";
 import Sound from "../lib/arcade/sound.js";
 
 const MUTED_KEY = "arcade-muted";
+const MUSIC_OFF_KEY = "arcade-music-off";
 
 export default class ArcadePlayer extends Component {
   @service keyValueStore;
@@ -27,11 +28,12 @@ export default class ArcadePlayer extends Component {
   @tracked personalBest = false;
   @tracked saveError = null;
   @tracked muted = this.keyValueStore.get(MUTED_KEY) === "true";
+  @tracked musicOn = this.keyValueStore.get(MUSIC_OFF_KEY) !== "true";
   size = this.args.game.size({
     portrait: window.innerWidth < 600 && window.innerHeight > window.innerWidth,
   });
 
-  sound = new Sound({ muted: this.muted });
+  sound = new Sound({ muted: this.muted, musicOn: this.musicOn });
   playId = null;
 
   setupCanvas = modifier((canvas) => {
@@ -75,6 +77,10 @@ export default class ArcadePlayer extends Component {
 
   get hasScore() {
     return this.score !== null;
+  }
+
+  get hasTouchControls() {
+    return this.args.game.touch.length > 0;
   }
 
   get playing() {
@@ -134,14 +140,22 @@ export default class ArcadePlayer extends Component {
       canvas: this.canvas,
       game: new this.args.game({ ...this.size, sound: this.sound }),
       onGameOver: this.finished,
-      onPauseChange: (paused) => (this.phase = paused ? "paused" : "playing"),
+      onPauseChange: this.pauseChanged,
     });
     this.phase = "playing";
+    this.sound.playSong(this.args.game.music ?? null);
     this.runner.start();
   }
 
   @action
+  pauseChanged(paused) {
+    this.phase = paused ? "paused" : "playing";
+    this.sound.playSong(paused ? null : (this.args.game.music ?? null));
+  }
+
+  @action
   finished(score) {
+    this.sound.playSong(null);
     this.score = score;
     return this.save();
   }
@@ -188,8 +202,19 @@ export default class ArcadePlayer extends Component {
     this.sound.setMuted(this.muted);
   }
 
+  @action
+  toggleMusic() {
+    this.musicOn = !this.musicOn;
+    this.keyValueStore.set({ key: MUSIC_OFF_KEY, value: !this.musicOn });
+    this.sound.setMusicOn(this.musicOn);
+  }
+
   <template>
-    <div class="arcade-player" data-phase={{this.phase}} style={{this.aspect}}>
+    <div
+      class={{concat "arcade-player" (if @game.usesPointer " --pointer")}}
+      data-phase={{this.phase}}
+      style={{this.aspect}}
+    >
       <div class="arcade-player__stage">
         <canvas
           aria-label={{i18n "arcade.canvas_label"}}
@@ -245,21 +270,23 @@ export default class ArcadePlayer extends Component {
         {{/unless}}
       </div>
 
-      <div class="arcade-player__touch">
-        {{#each this.touchSides key="side" as |group|}}
-          <div class="arcade-player__touch-side">
-            {{#each group.controls key="action" as |control|}}
-              <button
-                aria-label={{i18n (concat "arcade.actions." control.action)}}
-                class="btn btn-default arcade-player__touch-button"
-                data-action={{control.action}}
-                type="button"
-                {{this.holdable control.action}}
-              >{{dIcon control.icon}}</button>
-            {{/each}}
-          </div>
-        {{/each}}
-      </div>
+      {{#if this.hasTouchControls}}
+        <div class="arcade-player__touch">
+          {{#each this.touchSides key="side" as |group|}}
+            <div class="arcade-player__touch-side">
+              {{#each group.controls key="action" as |control|}}
+                <button
+                  aria-label={{i18n (concat "arcade.actions." control.action)}}
+                  class="btn btn-default arcade-player__touch-button"
+                  data-action={{control.action}}
+                  type="button"
+                  {{this.holdable control.action}}
+                >{{dIcon control.icon}}</button>
+              {{/each}}
+            </div>
+          {{/each}}
+        </div>
+      {{/if}}
 
       <div class="arcade-player__bar">
         <p class="arcade-player__controls">{{gameControls @gameKey}}</p>
@@ -269,6 +296,17 @@ export default class ArcadePlayer extends Component {
             @action={{this.pause}}
             @icon="pause"
             @title="arcade.pause"
+          />
+        {{/if}}
+        {{#if @game.music}}
+          <DButton
+            class={{concat
+              "btn-flat arcade-player__music"
+              (unless this.musicOn " --off")
+            }}
+            @action={{this.toggleMusic}}
+            @icon="music"
+            @title={{if this.musicOn "arcade.music_off" "arcade.music_on"}}
           />
         {{/if}}
         <DButton

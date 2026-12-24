@@ -4,6 +4,7 @@ import { i18n } from "discourse-i18n";
 // Each game is a separate file that is only downloaded when someone opens it.
 const LOADERS = {
   "turbo-rocks": () => import("./games/turbo-rocks.js"),
+  "turbo-defence": () => import("./games/turbo-defence.js"),
 };
 
 export async function loadGame(key) {

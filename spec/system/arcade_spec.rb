@@ -50,6 +50,24 @@ describe "Arcade" do
     expect(DiscourseArcade::Play.finished.where(user: user).count).to eq(1)
   end
 
+  it "plays Turbo Defence with the mouse and saves the score" do
+    sign_in(user)
+    visit("/arcade/turbo-defence")
+    find(".arcade-player__play").click
+    expect(page).to have_css(".arcade-player[data-phase='playing']")
+
+    find(".arcade-player__stage canvas").click
+    find(".arcade-player__music").click
+    expect(page).to have_css(".arcade-player__music.--off")
+    find(".arcade-player__pause").click
+    expect(page).to have_css(".arcade-player[data-phase='paused']")
+    find(".arcade-player__resume").click
+
+    # Undefended, the cities last for a few waves.
+    expect(page).to have_css(".arcade-player[data-phase='over']", wait: 150)
+    expect(DiscourseArcade::Play.finished.where(user: user).count).to eq(1)
+  end
+
   it "lets staff remove a member's scores" do
     sign_in(admin)
     visit("/arcade/turbo-rocks")

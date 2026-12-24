@@ -12,6 +12,8 @@ export default class Runner {
   #pressed = new Set();
   #held = new Map();
   #resizeObserver = null;
+  #pointer = null;
+  #taps = [];
 
   // Runs before the forum's own shortcuts, which would otherwise navigate away
   // or scroll the page in the middle of a game.
@@ -46,6 +48,16 @@ export default class Runner {
 
   #onKeyUp = (event) => this.release(event.code);
 
+  #onPointerMove = (event) => (this.#pointer = this.#toField(event));
+
+  #onPointerDown = (event) => {
+    if (event.button === 0) {
+      event.preventDefault();
+      this.#pointer = this.#toField(event);
+      this.#taps.push(this.#pointer);
+    }
+  };
+
   #onAway = () => {
     if (document.hidden || !document.hasFocus()) {
       this.setPaused(true);
@@ -69,6 +81,10 @@ export default class Runner {
     window.addEventListener("keyup", this.#onKeyUp, { capture: true });
     window.addEventListener("blur", this.#onAway);
     document.addEventListener("visibilitychange", this.#onAway);
+    if (this.game.constructor.usesPointer) {
+      this.canvas.addEventListener("pointermove", this.#onPointerMove);
+      this.canvas.addEventListener("pointerdown", this.#onPointerDown);
+    }
 
     this.#resizeObserver = new ResizeObserver(() => this.#resize());
     this.#resizeObserver.observe(this.canvas);
@@ -83,6 +99,8 @@ export default class Runner {
     window.removeEventListener("keyup", this.#onKeyUp, { capture: true });
     window.removeEventListener("blur", this.#onAway);
     document.removeEventListener("visibilitychange", this.#onAway);
+    this.canvas.removeEventListener("pointermove", this.#onPointerMove);
+    this.canvas.removeEventListener("pointerdown", this.#onPointerDown);
     this.#resizeObserver?.disconnect();
   }
 
@@ -94,6 +112,8 @@ export default class Runner {
     this.paused = paused;
     this.#held.clear();
     this.#pressed.clear();
+    this.#pointer = null;
+    this.#taps = [];
     this.#lastTime = null;
     this.onPauseChange?.(paused);
     if (paused) {
@@ -126,8 +146,16 @@ export default class Runner {
       const held = new Set(this.#held.values());
       // A tap shorter than one step still counts.
       this.#pressed.forEach((action) => held.add(action));
-      this.game.step(STEP, { held, pressed: this.#pressed });
+      this.game.step(STEP, {
+        held,
+        pressed: this.#pressed,
+        pointer: this.#pointer,
+        taps: this.#taps,
+      });
       this.#pressed.clear();
+      // Only a pointer that moved is passed on, so keys can aim as well.
+      this.#pointer = null;
+      this.#taps = [];
 
       if (this.game.over) {
         this.#draw();
@@ -135,6 +163,14 @@ export default class Runner {
         this.onGameOver?.(this.game.score);
       }
     }
+  }
+
+  #toField(event) {
+    const box = this.canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - box.left) / box.width) * this.game.width,
+      y: ((event.clientY - box.top) / box.height) * this.game.height,
+    };
   }
 
   #schedule() {

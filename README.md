@@ -7,6 +7,10 @@ The first game is **Turbo Rocks**: fly through a field of rocks, blast them
 into smaller ones, and watch out for saucers. It works with a keyboard or on a
 touch screen.
 
+The second is **Turbo Defence**: missiles fall on six cities, and you blow them
+up before they land. Click or tap to fire. It has its own soundtrack, which
+players can turn off separately from the other sounds.
+
 ## Install
 
 1. Add the plugin to `containers/app.yml`, next to your other plugins:
@@ -73,15 +77,21 @@ export default class MyGame {
   constructor({ width, height, random = Math.random, sound = null }) {}
 
   // Called 60 times a second. `held` and `pressed` are Sets of action names.
-  step(dt, { held, pressed }) {}
+  // With `static usesPointer = true` you also get `pointer`, the new position
+  // of the mouse or finger if it moved, and `taps`, a list of clicked points.
+  step(dt, { held, pressed, pointer, taps }) {}
 
   // Called for every frame, with a canvas 2D context.
   draw(context) {}
 }
 ```
 
+For music, set `static music` to a song. Songs are written as text in
+`lib/arcade/songs` and played on synthesised instruments, so there are no audio
+files. Only use tunes you wrote or have the rights to.
+
 For a picture in the arcade, add an image to `public/images` and a
-`--my-game` rule next to the one for Turbo Rocks in `arcade.scss`.
+`--my-game` rule next to the others in `arcade.scss`.
 
 ## Tests
 

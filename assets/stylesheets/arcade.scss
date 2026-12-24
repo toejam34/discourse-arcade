@@ -52,7 +52,14 @@
 
     &.--turbo-rocks {
       background-image: url("/plugins/discourse-arcade/images/turbo-rocks.svg");
+    }
 
+    &.--turbo-defence {
+      background-image: url("/plugins/discourse-arcade/images/turbo-defence.svg");
+    }
+
+    &.--turbo-rocks,
+    &.--turbo-defence {
       .d-icon {
         display: none;
       }
@@ -131,6 +138,15 @@
       touch-action: none;
       user-select: none;
     }
+  }
+
+  // The game draws its own crosshair.
+  &.--pointer[data-phase="playing"] canvas {
+    cursor: none;
+  }
+
+  &__music.--off .d-icon {
+    opacity: 0.4;
   }
 
   &__overlay {
