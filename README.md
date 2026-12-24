@@ -11,6 +11,10 @@ The second is **Turbo Defence**: missiles fall on six cities, and you blow them
 up before they land. Click or tap to fire. It has its own soundtrack, which
 players can turn off separately from the other sounds.
 
+The third is **Turbo Epochs**, a strategy game: grow a tribe, research your way
+from the Stone Age to the Space Age, and take one island after another from
+your rivals. Big moments are announced aloud, in browsers that can speak.
+
 ## Install
 
 1. Add the plugin to `containers/app.yml`, next to your other plugins:
@@ -89,6 +93,11 @@ export default class MyGame {
 For music, set `static music` to a song. Songs are written as text in
 `lib/arcade/songs` and played on synthesised instruments, so there are no audio
 files. Only use tunes you wrote or have the rights to.
+
+The voice clips for Turbo Epochs are in `public/audio/turbo-epochs`, one for
+each message. They were made with [eSpeak NG](https://github.com/espeak-ng/espeak-ng)
+and reduced to low-quality sound to suit the period. To use a real voice,
+record the same lines and save them as MP3 files under the same names.
 
 For a picture in the arcade, add an image to `public/images` and a
 `--my-game` rule next to the others in `arcade.scss`.

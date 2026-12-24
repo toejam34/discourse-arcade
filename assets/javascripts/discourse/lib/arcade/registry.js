@@ -5,6 +5,7 @@ import { i18n } from "discourse-i18n";
 const LOADERS = {
   "turbo-rocks": () => import("./games/turbo-rocks.js"),
   "turbo-defence": () => import("./games/turbo-defence.js"),
+  "turbo-epochs": () => import("./games/turbo-epochs.js"),
 };
 
 export async function loadGame(key) {

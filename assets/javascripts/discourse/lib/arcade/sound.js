@@ -1,3 +1,5 @@
+import getURL from "discourse/lib/get-url";
+import I18n from "discourse-i18n";
 import Music, { noiseBuffer } from "./music.js";
 
 const LOOK_AHEAD = 0.3;
@@ -9,6 +11,10 @@ export default class Sound {
   #noise = null;
   #music = null;
   #timer = null;
+  #hasSpoken = false;
+  #recordings = new Map();
+  #voice = null;
+  #wanted = null;
 
   constructor({ muted = false, musicOn = true } = {}) {
     this.muted = muted;
@@ -32,6 +38,9 @@ export default class Sound {
 
   setMuted(muted) {
     this.muted = muted;
+    if (muted) {
+      this.hush();
+    }
     this.unlock();
     this.#syncMusic();
   }
@@ -84,10 +93,92 @@ export default class Sound {
     source.stop(context.currentTime + seconds);
   }
 
+  // Says something aloud. The recordings are in English, so in any other
+  // language the browser's own voice reads the translated words. Not every
+  // browser has one, so games must show the same words on screen.
+  speak(words, recording = null) {
+    if (this.muted) {
+      return;
+    }
+    this.hush();
+
+    if (recording && I18n.currentLocale().startsWith("en")) {
+      this.#playRecording(recording);
+      return;
+    }
+
+    const speech = window.speechSynthesis;
+    if (!speech) {
+      return;
+    }
+    const line = new SpeechSynthesisUtterance(words);
+    line.lang = I18n.currentBcp47Locale;
+    line.pitch = 0.6;
+    line.rate = 0.95;
+    speech.speak(line);
+    this.#hasSpoken = true;
+  }
+
+  // Downloads recordings ahead of time, so that they play without a delay.
+  prepare(recordings) {
+    recordings.forEach((recording) => this.#load(recording).catch(() => {}));
+  }
+
+  // The newest message matters most, so it interrupts older ones.
+  hush() {
+    this.#voice?.stop();
+    this.#voice = null;
+    this.#wanted = null;
+    if (this.#hasSpoken) {
+      window.speechSynthesis.cancel();
+      this.#hasSpoken = false;
+    }
+  }
+
   destroy() {
+    this.hush();
     this.playSong(null);
     this.#context?.close().catch(() => {});
     this.#context = null;
+  }
+
+  #load(recording) {
+    if (!this.#recordings.has(recording)) {
+      const loading = fetch(getURL(recording))
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(`${recording}: ${response.status}`);
+          }
+          return response.arrayBuffer();
+        })
+        .catch((error) => {
+          // Try again next time.
+          this.#recordings.delete(recording);
+          throw error;
+        });
+      this.#recordings.set(recording, loading);
+    }
+    return this.#recordings.get(recording);
+  }
+
+  async #playRecording(recording) {
+    this.#wanted = recording;
+    try {
+      const data = await this.#load(recording);
+      // Decoding uses up the data it is given.
+      const buffer = await this.#ready()?.decodeAudioData(data.slice(0));
+      const context = this.#ready();
+      if (!buffer || !context || this.#wanted !== recording) {
+        return;
+      }
+      this.#voice = context.createBufferSource();
+      this.#voice.buffer = buffer;
+      this.#voice.connect(context.destination);
+      this.#voice.start();
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn("Arcade could not play a recording", error);
+    }
   }
 
   #ready() {

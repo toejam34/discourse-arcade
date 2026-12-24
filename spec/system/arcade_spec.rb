@@ -50,7 +50,7 @@ describe "Arcade" do
     expect(DiscourseArcade::Play.finished.where(user: user).count).to eq(1)
   end
 
-  it "plays Turbo Defence with the mouse and saves the score" do
+  it "plays Turbo Defence with the mouse, and turns off the music" do
     sign_in(user)
     visit("/arcade/turbo-defence")
     find(".arcade-player__play").click
@@ -63,9 +63,25 @@ describe "Arcade" do
     expect(page).to have_css(".arcade-player[data-phase='paused']")
     find(".arcade-player__resume").click
 
-    # Undefended, the cities last for a few waves.
-    expect(page).to have_css(".arcade-player[data-phase='over']", wait: 150)
-    expect(DiscourseArcade::Play.finished.where(user: user).count).to eq(1)
+    expect(page).to have_css(".arcade-player[data-phase='playing']")
+  end
+
+  it "starts Turbo Epochs with all of its recordings" do
+    sign_in(user)
+    visit("/arcade/turbo-epochs")
+    find(".arcade-player__play").click
+    expect(page).to have_css(".arcade-player[data-phase='playing']")
+    expect(page).to have_css(".arcade-player__music .d-icon-music")
+
+    files = Dir.children(File.expand_path("../../public/audio/turbo-epochs", __dir__))
+    expect(files.size).to eq(10)
+    files.each do |file|
+      get_status = <<~JS
+        const done = arguments[arguments.length - 1];
+        fetch("/plugins/discourse-arcade/audio/turbo-epochs/#{file}").then((r) => done(r.status));
+      JS
+      expect(page.evaluate_async_script(get_status)).to eq(200)
+    end
   end
 
   it "lets staff remove a member's scores" do

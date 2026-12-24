@@ -36,6 +36,8 @@ const COLOURS = {
 export default class TurboDefence {
   static music = TURBO_DEFENCE_SONG;
   static usesPointer = true;
+  // The game draws its own crosshair.
+  static hidesCursor = true;
 
   // Tapping the field is all a touch screen needs.
   static touch = [];

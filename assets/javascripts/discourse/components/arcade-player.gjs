@@ -211,7 +211,7 @@ export default class ArcadePlayer extends Component {
 
   <template>
     <div
-      class={{concat "arcade-player" (if @game.usesPointer " --pointer")}}
+      class={{concat "arcade-player" (if @game.hidesCursor " --no-cursor")}}
       data-phase={{this.phase}}
       style={{this.aspect}}
     >
