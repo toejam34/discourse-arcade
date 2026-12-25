@@ -14,6 +14,7 @@ export default class Runner {
   #resizeObserver = null;
   #pointer = null;
   #taps = [];
+  #down = false;
 
   // Runs before the forum's own shortcuts, which would otherwise navigate away
   // or scroll the page in the middle of a game.
@@ -55,8 +56,11 @@ export default class Runner {
       event.preventDefault();
       this.#pointer = this.#toField(event);
       this.#taps.push(this.#pointer);
+      this.#down = true;
     }
   };
+
+  #onPointerUp = () => (this.#down = false);
 
   #onAway = () => {
     if (document.hidden || !document.hasFocus()) {
@@ -84,6 +88,8 @@ export default class Runner {
     if (this.game.constructor.usesPointer) {
       this.canvas.addEventListener("pointermove", this.#onPointerMove);
       this.canvas.addEventListener("pointerdown", this.#onPointerDown);
+      window.addEventListener("pointerup", this.#onPointerUp);
+      window.addEventListener("pointercancel", this.#onPointerUp);
     }
 
     this.#resizeObserver = new ResizeObserver(() => this.#resize());
@@ -101,6 +107,8 @@ export default class Runner {
     document.removeEventListener("visibilitychange", this.#onAway);
     this.canvas.removeEventListener("pointermove", this.#onPointerMove);
     this.canvas.removeEventListener("pointerdown", this.#onPointerDown);
+    window.removeEventListener("pointerup", this.#onPointerUp);
+    window.removeEventListener("pointercancel", this.#onPointerUp);
     this.#resizeObserver?.disconnect();
   }
 
@@ -114,6 +122,7 @@ export default class Runner {
     this.#pressed.clear();
     this.#pointer = null;
     this.#taps = [];
+    this.#down = false;
     this.#lastTime = null;
     this.onPauseChange?.(paused);
     if (paused) {
@@ -151,6 +160,7 @@ export default class Runner {
         pressed: this.#pressed,
         pointer: this.#pointer,
         taps: this.#taps,
+        down: this.#down,
       });
       this.#pressed.clear();
       // Only a pointer that moved is passed on, so keys can aim as well.

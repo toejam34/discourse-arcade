@@ -58,7 +58,7 @@ en:
         turbo-epochs:
           name: "Turbo Epochs"
           description: "Grow a tribe, race through the ages and conquer the islands."
-          controls: "Pick one of your lands, put idle men to work, then send your army next door. Keys: arrows to pick, 1 to 3 to give jobs, 4 to rest, space then an arrow to send, P to pause."
+          controls: "Pick one of your lands, put idle men to work, then send your army next door. Hold + or − to move men faster. Keys: arrows to pick, 1 to 3 to give jobs, Q, W and E to take men off them, 4 to rest everyone, space then an arrow to send, P to pause."
           ui:
             island: "Island %{island}"
             empty_land: "Empty land, free to settle"

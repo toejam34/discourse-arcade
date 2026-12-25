@@ -5,7 +5,8 @@ play, and every game has a scoreboard for all time, this month and this week.
 
 The first game is **Turbo Rocks**: fly through a field of rocks, blast them
 into smaller ones, and watch out for saucers. It works with a keyboard or on a
-touch screen.
+touch screen. It has a drum and bass soundtrack in the style of the early
+nineties.
 
 The second is **Turbo Defence**: missiles fall on six cities, and you blow them
 up before they land. Click or tap to fire. It has its own soundtrack, which
@@ -13,7 +14,8 @@ players can turn off separately from the other sounds.
 
 The third is **Turbo Epochs**, a strategy game: grow a tribe, research your way
 from the Stone Age to the Space Age, and take one island after another from
-your rivals. Big moments are announced aloud, in browsers that can speak.
+your rivals. You watch each land up close, where the people, buildings and
+weapons change with every epoch. Big moments are announced aloud, in browsers that can speak.
 
 ## Install
 
@@ -83,7 +85,8 @@ export default class MyGame {
   // Called 60 times a second. `held` and `pressed` are Sets of action names.
   // With `static usesPointer = true` you also get `pointer`, the new position
   // of the mouse or finger if it moved, and `taps`, a list of clicked points.
-  step(dt, { held, pressed, pointer, taps }) {}
+  // `down` tells whether the button or finger is still down.
+  step(dt, { held, pressed, pointer, taps, down }) {}
 
   // Called for every frame, with a canvas 2D context.
   draw(context) {}
@@ -91,8 +94,13 @@ export default class MyGame {
 ```
 
 For music, set `static music` to a song. Songs are written as text in
-`lib/arcade/songs` and played on synthesised instruments, so there are no audio
-files. Only use tunes you wrote or have the rights to.
+`lib/arcade/songs` and played on synthesised instruments. A song can also be a
+recording: see `songs/turbo-rocks.js`. Only use tunes you wrote or have the
+rights to.
+
+The Turbo Rocks soundtrack is an original piece. Its drums are real recordings
+from [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums),
+which are in the public domain (CC0). Everything else in it is synthesised.
 
 The voice clips for Turbo Epochs are in `public/audio/turbo-epochs`, one for
 each message. They were made with the

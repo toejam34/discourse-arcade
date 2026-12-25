@@ -1,12 +1,17 @@
 import { i18n } from "discourse-i18n";
 import { TURBO_EPOCHS_SONG } from "../songs/turbo-epochs.js";
+import Scene from "./turbo-epochs/scene.js";
 import World, { JOBS, LAST_EPOCH, PLAYER } from "./turbo-epochs/world.js";
 
 // Turbo Epochs: grow a tribe, research through the ages and conquer one
 // island after another.
 const COLUMNS = 4;
 const ROWS = 3;
-const MEN_PER_CLICK = 5;
+// Holding a button keeps moving men, one by one, faster and faster.
+const HOLD_DELAY = 0.35;
+const HOLD_START = 0.14;
+const HOLD_FASTEST = 0.03;
+const HOLD_QUICKENS = 0.88;
 const MESSAGE_SECONDS = 3.5;
 const ISLAND_SECONDS = 4;
 const ENDING_SECONDS = 3;
@@ -101,6 +106,9 @@ export default class TurboEpochs {
     Digit1: "research",
     Digit2: "build",
     Digit3: "army",
+    KeyQ: "research:less",
+    KeyW: "build:less",
+    KeyE: "army:less",
     Digit4: "rest",
     Space: "send",
   };
@@ -125,13 +133,25 @@ export default class TurboEpochs {
     this.clashIn = 0;
     sound?.prepare(RECORDINGS.map(recording));
 
-    const portrait = height > width;
-    this.map = portrait
-      ? { x: 0, y: 0, width, height: 500 }
-      : { x: 0, y: 0, width: 650, height };
-    this.panel = portrait
-      ? { x: 0, y: 500, width, height: height - 500 }
-      : { x: 650, y: 0, width: width - 650, height };
+    // A close-up of the selected land fills most of the screen. The island and
+    // the orders sit beside it, or below it on a phone.
+    this.portrait = height > width;
+    this.view = this.portrait
+      ? { x: 0, y: 0, width, height: 400 }
+      : { x: 256, y: 0, width: width - 256, height };
+    this.map = this.portrait
+      ? { x: 0, y: 400, width: 280, height: 246 }
+      : { x: 0, y: 0, width: 256, height: 206 };
+    this.info = this.portrait
+      ? { x: 18, y: 662, width: 250 }
+      : { x: 18, y: 222, width: 220 };
+    this.orders = this.portrait
+      ? { x: 296, y: 416, width: 326, row: 104, button: 78, send: 758 }
+      : { x: 18, y: 344, width: 220, row: 62, button: 50, send: 574 };
+    this.scene = new Scene({
+      height: this.portrait ? 200 : 291,
+      colours: TRIBES.map(({ tower }) => tower),
+    });
 
     this.startIsland(1);
   }
@@ -149,7 +169,7 @@ export default class TurboEpochs {
   get rows() {
     return JOBS.map((job, index) => ({
       job,
-      y: this.panel.y + (this.panel.y ? 118 : 252) + index * 62,
+      y: this.orders.y + index * this.orders.row,
     }));
   }
 
@@ -157,26 +177,26 @@ export default class TurboEpochs {
     if (!this.canCommand) {
       return [];
     }
-    const { x, y, width, height } = this.panel;
-    const size = 50;
-    const right = x + width - 20;
+    const { x, width, button: size, send } = this.orders;
+    const right = x + width;
+    const square = { width: size, height: size };
     return [
-      ...this.rows.flatMap((row) => [
+      ...this.rows.flatMap(({ job, y }) => [
         {
-          action: `${row.job}:less`,
+          action: `${job}:less`,
           label: "−",
-          x: right - size * 2 - 10,
-          y: row.y,
-          width: size,
-          height: size,
+          x: right - size * 2 - 8,
+          y,
+          off: this.selected[job] < 1,
+          ...square,
         },
         {
-          action: `${row.job}:more`,
+          action: `${job}:more`,
           label: "+",
           x: right - size,
-          y: row.y,
-          width: size,
-          height: size,
+          y,
+          off: this.selected.idle < 1,
+          ...square,
         },
       ]),
       {
@@ -184,10 +204,10 @@ export default class TurboEpochs {
         label: this.sending
           ? text("choose_target")
           : text("send", { count: Math.floor(this.selected.army) }),
-        x: x + 20,
-        y: y + height - 54,
-        width: width - 40,
-        height: 44,
+        x,
+        y: send,
+        width,
+        height: this.portrait ? 76 : 50,
         strong: true,
         off: this.selected.army < 1,
       },
@@ -202,12 +222,14 @@ export default class TurboEpochs {
     });
     this.nextIslandIn = null;
     this.sending = false;
+    this.following = null;
+    this.repeating = null;
     this.shapeLand();
     this.selected = this.world.owned(PLAYER)[0];
     this.message = { text: text("island", { island }), until: this.time + 3 };
   }
 
-  step(dt, { pressed, taps = [] }) {
+  step(dt, { pressed, held = pressed, taps = [], down = false }) {
     this.time += dt;
 
     if (this.endingIn !== null) {
@@ -224,8 +246,13 @@ export default class TurboEpochs {
     }
 
     taps.forEach((point) => this.tap(point));
-    pressed.forEach((action) => this.act(action));
+    pressed.forEach((action) => {
+      this.act(action);
+      this.repeat(action, false);
+    });
+    this.stepRepeat(dt, held, down);
     this.world.step(dt);
+    this.followArmy();
     this.stepClash(dt);
 
     if (this.world.lost) {
@@ -238,6 +265,47 @@ export default class TurboEpochs {
       this.nextIslandIn = ISLAND_SECONDS;
       this.say("victory");
       this.sound?.tone({ from: 392, to: 784, seconds: 0.7, type: "triangle" });
+    }
+  }
+
+  // --- holding a button or key ---
+
+  repeat(action, byPointer) {
+    if (JOBS.includes(action.split(":")[0])) {
+      this.repeating = {
+        action,
+        byPointer,
+        wait: HOLD_DELAY,
+        gap: HOLD_START,
+      };
+    }
+  }
+
+  stepRepeat(dt, held, down) {
+    const { repeating } = this;
+    if (!repeating) {
+      return;
+    }
+    if (!(repeating.byPointer ? down : held.has(repeating.action))) {
+      this.repeating = null;
+      return;
+    }
+    repeating.wait -= dt;
+    if (repeating.wait <= 0) {
+      repeating.wait = repeating.gap;
+      repeating.gap = Math.max(repeating.gap * HOLD_QUICKENS, HOLD_FASTEST);
+      this.act(repeating.action);
+    }
+  }
+
+  // The view goes along with an army, unless another land was picked since.
+  followArmy() {
+    const { following, world } = this;
+    if (following && !world.marches.includes(following)) {
+      if (this.selected === following.from && !this.sending) {
+        this.selected = following.to;
+      }
+      this.following = null;
     }
   }
 
@@ -294,6 +362,7 @@ export default class TurboEpochs {
     );
     if (button) {
       this.act(button.action);
+      this.repeat(button.action, true);
       return;
     }
 
@@ -309,6 +378,7 @@ export default class TurboEpochs {
     if (this.sending) {
       this.sending = false;
       if (this.canCommand && this.world.send(this.selected, sector)) {
+        this.following = this.world.marches.at(-1);
         this.sound?.tone({ from: 300, to: 420, seconds: 0.15 });
         return;
       }
@@ -329,8 +399,7 @@ export default class TurboEpochs {
     } else if (action === "rest") {
       JOBS.forEach((name) => world.assign(selected, name, -Infinity));
     } else {
-      const count = change === "less" ? -MEN_PER_CLICK : MEN_PER_CLICK;
-      if (world.assign(selected, job, count)) {
+      if (world.assign(selected, job, change === "less" ? -1 : 1)) {
         this.sound?.tone({ from: 520, seconds: 0.05, volume: 0.04 });
       }
     }
@@ -357,15 +426,18 @@ export default class TurboEpochs {
 
   // Sectors share jittered corners, which makes a grid look like land.
   shapeLand() {
-    const margin = 46;
+    const margin = 16;
     const stepX = (this.map.width - margin * 2) / COLUMNS;
-    const stepY = (this.map.height - margin * 2 - 30) / ROWS;
+    const stepY = (this.map.height - margin * 2) / ROWS;
     const corners = [];
     for (let row = 0; row <= ROWS; row++) {
       for (let column = 0; column <= COLUMNS; column++) {
         corners.push({
-          x: margin + (column + (this.random() - 0.5) * 0.34) * stepX,
-          y: margin + 30 + (row + (this.random() - 0.5) * 0.34) * stepY,
+          x:
+            this.map.x +
+            margin +
+            (column + (this.random() - 0.5) * 0.34) * stepX,
+          y: this.map.y + margin + (row + (this.random() - 0.5) * 0.34) * stepY,
         });
       }
     }
@@ -403,13 +475,20 @@ export default class TurboEpochs {
   draw(context) {
     context.lineJoin = "round";
     context.lineCap = "round";
+    context.fillStyle = COLOURS.panel;
+    context.fillRect(0, 0, this.width, this.height);
+
+    this.scene.show(this.world, this.selected, this.time);
+    this.scene.draw(context, this.view);
+    this.drawViewText(context);
+
     this.drawSea(context);
     this.world.sectors.forEach((sector) => this.drawLand(context, sector));
     this.drawSelection(context);
     this.world.sectors.forEach((sector) => this.drawSector(context, sector));
     this.world.marches.forEach((march) => this.drawMarch(context, march));
-    this.drawMapText(context);
-    this.drawPanel(context);
+    this.drawInfo(context);
+    this.buttons.forEach((button) => this.drawButton(context, button));
   }
 
   write(
@@ -433,16 +512,22 @@ export default class TurboEpochs {
   }
 
   drawSea(context) {
+    const { x: left, y: top, width, height } = this.map;
     context.fillStyle = COLOURS.sea;
-    context.fillRect(0, 0, this.width, this.height);
+    context.fillRect(left, top, width, height);
     context.strokeStyle = COLOURS.seaLight;
     context.lineWidth = 2;
-    for (let y = 24; y < this.map.height; y += 34) {
-      for (let x = (y % 68) + 10; x < this.map.width; x += 88) {
-        const drift = Math.sin(this.time * 0.8 + x + y) * 5;
+    for (let y = 16; y < height; y += 24) {
+      for (let x = (y % 48) + 8; x < width - 20; x += 54) {
+        const drift = Math.sin(this.time * 0.8 + x + y) * 4;
         context.beginPath();
-        context.moveTo(x + drift, y);
-        context.quadraticCurveTo(x + 9 + drift, y - 5, x + 18 + drift, y);
+        context.moveTo(left + x + drift, top + y);
+        context.quadraticCurveTo(
+          left + x + 6 + drift,
+          top + y - 4,
+          left + x + 12 + drift,
+          top + y
+        );
         context.stroke();
       }
     }
@@ -472,50 +557,21 @@ export default class TurboEpochs {
   }
 
   drawSector(context, sector) {
-    const { x, y, owner } = sector;
+    const { x, y, owner, sieges } = sector;
     if (owner === null) {
       return;
     }
-    const { world } = this;
-    const { epoch } = world.players[owner];
-    const colour = TRIBES[owner].tower;
-
-    // The tower grows taller with each epoch and crumbles when damaged.
-    const tall = 20 + epoch * 2.6;
-    const health = Math.max(0.12, sector.tower / world.maxTower(sector));
-    context.fillStyle = "rgb(0 0 0 / 35%)";
-    context.fillRect(x - 13, y - tall, 26, tall + 4);
-    context.fillStyle = colour;
-    context.fillRect(x - 11, y + 2 - tall * health, 22, tall * health);
-    [-11, -3, 5].forEach((dx) =>
-      context.fillRect(x + dx, y - 3 - tall * health, 6, 5)
-    );
-    context.fillStyle = COLOURS.sea;
-    context.fillRect(x - 3, y - 6, 6, 8);
-
-    this.write(context, String(Math.floor(world.men(sector))), x, y + 17, {
+    // A land under attack flashes.
+    if (sieges.length && Math.floor(this.time * 5) % 2 === 0) {
+      this.outline(context, sector.corners);
+      context.fillStyle = TRIBES[sieges[0].owner].tower;
+      context.globalAlpha = 0.6;
+      context.fill();
+      context.globalAlpha = 1;
+    }
+    this.write(context, String(Math.floor(this.world.men(sector))), x, y + 1, {
       align: "center",
-      size: 21,
-    });
-
-    sector.sieges.forEach((siege, index) => {
-      const count = Math.min(Math.ceil(siege.men / 3), 12);
-      context.fillStyle = TRIBES[siege.owner].tower;
-      for (let i = 0; i < count; i++) {
-        const angle = (i / count) * Math.PI * 2 + this.time * 1.5;
-        const reach = 34 + index * 9 + Math.sin(this.time * 9 + i) * 3;
-        context.fillRect(
-          x + Math.cos(angle) * reach - 2.5,
-          y + Math.sin(angle) * reach * 0.8 - 2.5,
-          5,
-          5
-        );
-      }
-      if (Math.floor(this.time * 6) % 2 === 0) {
-        context.fillStyle = COLOURS.text;
-        context.fillRect(x + 15, y - 18, 4, 4);
-        context.fillRect(x - 21, y - 9, 4, 4);
-      }
+      size: 22,
     });
   }
 
@@ -523,139 +579,179 @@ export default class TurboEpochs {
     const x = from.x + (to.x - from.x) * progress;
     const y = from.y + (to.y - from.y) * progress;
     context.beginPath();
-    context.arc(x, y, 13, 0, Math.PI * 2);
+    context.arc(x, y, 11, 0, Math.PI * 2);
     context.fillStyle = TRIBES[owner].tower;
     context.fill();
+    context.strokeStyle = COLOURS.sea;
+    context.lineWidth = 2;
+    context.stroke();
     this.write(context, String(Math.ceil(men)), x, y + 1, {
       align: "center",
-      size: 16,
+      size: 14,
       colour: COLOURS.sea,
     });
   }
 
-  drawMapText(context) {
-    this.write(context, this.score.toLocaleString("en-GB"), 20, 30, {
-      size: 30,
+  // --- the words over the close-up ---
+
+  plate(context, x, y, width, height) {
+    context.fillStyle = "rgb(8 11 18 / 68%)";
+    context.beginPath();
+    context.roundRect(x, y, width, height, 7);
+    context.fill();
+  }
+
+  drawViewText(context) {
+    const { x, y, width, height } = this.view;
+    const middle = x + width / 2;
+    this.plate(context, x + 12, y + 12, 124, 40);
+    this.write(context, this.score.toLocaleString("en-GB"), x + 24, y + 33, {
+      size: 28,
+      limit: 100,
     });
+    this.plate(context, x + width - 112, y + 12, 100, 40);
     this.write(
       context,
       text("island", { island: this.world.island }),
-      this.map.width - 20,
-      30,
-      { align: "right", colour: COLOURS.muted }
+      x + width - 62,
+      y + 33,
+      { align: "center", limit: 84 }
     );
+    this.drawStrength(context, middle, y + 12);
 
-    const x = this.map.width / 2;
     if (this.message && this.time < this.message.until) {
-      const y = this.map.height - 26;
-      context.fillStyle = "rgb(0 0 0 / 60%)";
-      context.fillRect(20, y - 18, this.map.width - 40, 36);
-      this.write(context, this.message.text, x, y, {
+      const top = y + height - 50;
+      this.plate(context, x + 16, top, width - 32, 38);
+      this.write(context, this.message.text, middle, top + 20, {
         align: "center",
-        size: 23,
+        size: 25,
         colour: COLOURS.accent,
-        limit: this.map.width - 60,
+        limit: width - 60,
       });
     }
     if (this.nextIslandIn !== null) {
+      this.plate(context, middle - 130, y + height / 2 - 40, 260, 80);
       this.write(
         context,
         `+${this.bonus.toLocaleString("en-GB")}`,
-        x,
-        this.map.height / 2,
+        middle,
+        y + height / 2 + 2,
         { align: "center", size: 54 }
       );
     }
   }
 
-  drawPanel(context) {
-    const { x, y, width, height } = this.panel;
-    const side = y === 0;
-    const left = x + 20;
-    const inner = width - 40;
-    context.fillStyle = COLOURS.panel;
-    context.fillRect(x, y, width, height);
+  // In a battle: how many men each side has left.
+  drawStrength(context, middle, top) {
+    const { owner, sieges } = this.selected;
+    if (!sieges.length) {
+      return;
+    }
+    const sides = [{ owner, men: this.world.men(this.selected) }, ...sieges];
+    const wide = 62;
+    const left = middle - (sides.length * wide) / 2;
+    this.plate(context, left - 6, top, sides.length * wide + 12, 40);
+    sides.forEach((side, index) =>
+      this.write(
+        context,
+        String(Math.ceil(side.men)),
+        left + (index + 0.5) * wide,
+        top + 21,
+        { align: "center", size: 28, colour: TRIBES[side.owner].tower }
+      )
+    );
+  }
 
-    // The tribe's epoch and its research.
-    const player = this.world.players[PLAYER];
-    this.write(context, text(`epochs.${player.epoch}`), left, y + 28, {
-      size: 27,
-      colour: COLOURS.accent,
-      limit: inner,
-    });
+  // --- the panel ---
+
+  drawInfo(context) {
+    const { world, selected } = this;
+    const { x, y, width } = this.info;
+
+    // The player's own epoch and how far the research is.
+    const player = world.players[PLAYER];
     const done =
       player.epoch === LAST_EPOCH
         ? 1
-        : player.research / this.world.researchCost(player);
-    context.fillStyle = COLOURS.line;
-    context.fillRect(left, y + 50, inner, 10);
-    context.fillStyle = COLOURS.accent;
-    context.fillRect(left, y + 50, inner * Math.min(done, 1), 10);
-
-    const { selected } = this;
-    const infoY = y + (side ? 100 : 88);
-    if (selected.owner === null) {
-      this.write(context, text("empty_land"), left, infoY, {
-        colour: COLOURS.muted,
-        limit: inner,
-      });
-      return;
-    }
-
-    const { epoch } = this.world.players[selected.owner];
-    if (!this.canCommand) {
-      const lines = [
-        [text("rival"), TRIBES[selected.owner].tower],
-        [text(`epochs.${epoch}`), COLOURS.text],
-        [
-          text("men", { count: Math.floor(this.world.men(selected)) }),
-          COLOURS.text,
-        ],
-        [text("tower", { count: Math.ceil(selected.tower) }), COLOURS.text],
-      ];
-      lines.forEach(([words, colour], index) =>
-        this.write(context, words, left, infoY + index * 34, {
-          size: 22,
-          colour,
-          limit: inner,
-        })
-      );
-      return;
-    }
-
-    this.write(
-      context,
-      text("idle", { count: Math.floor(selected.idle) }),
-      left,
-      infoY,
-      { size: 22, limit: side ? inner : inner / 2 }
-    );
-    this.write(
-      context,
-      text("tower", { count: Math.ceil(selected.tower) }),
-      side ? left : x + width / 2,
-      side ? infoY + 34 : infoY,
-      { size: 22, colour: COLOURS.muted, limit: side ? inner : inner / 2 }
-    );
-    if (side) {
-      this.write(context, text("idle_hint"), left, infoY + 70, {
-        size: 17,
-        colour: COLOURS.muted,
-        limit: inner,
-      });
-    }
-
-    this.rows.forEach(({ job, y: top }) => {
-      this.write(context, text(`jobs.${job}`), left, top + 15, {
-        size: 21,
-        limit: inner - 125,
-      });
-      this.write(context, String(Math.floor(selected[job])), left, top + 39, {
-        size: 23,
-        colour: COLOURS.accent,
-      });
+        : player.research / world.researchCost(player);
+    this.write(context, text(`epochs.${player.epoch}`), x, y + 12, {
+      size: 26,
+      colour: COLOURS.accent,
+      limit: width,
     });
-    this.buttons.forEach((button) => this.drawButton(context, button));
+    context.fillStyle = COLOURS.line;
+    context.fillRect(x, y + 32, width, 10);
+    context.fillStyle = COLOURS.accent;
+    context.fillRect(x, y + 32, width * Math.min(done, 1), 10);
+
+    if (!this.canCommand) {
+      this.drawForeignLand(context);
+      return;
+    }
+
+    const lines = [
+      [text("idle", { count: Math.floor(selected.idle) }), COLOURS.text],
+      [text("tower", { count: Math.ceil(selected.tower) }), COLOURS.muted],
+    ];
+    lines.forEach(([words, colour], index) =>
+      this.write(
+        context,
+        words,
+        this.portrait ? x : x + index * (width / 2),
+        this.portrait ? y + 66 + index * 30 : y + 64,
+        { size: 22, colour, limit: this.portrait ? width : width / 2 - 6 }
+      )
+    );
+    this.write(
+      context,
+      text("idle_hint"),
+      x,
+      this.portrait ? y + 128 : y + 90,
+      { size: 17, colour: COLOURS.muted, limit: width }
+    );
+
+    const { x: left, width: across, button } = this.orders;
+    this.rows.forEach(({ job, y: top }) => {
+      const limit = across - button * 2 - 18;
+      this.write(context, text(`jobs.${job}`), left, top + button * 0.26, {
+        size: this.portrait ? 23 : 19,
+        limit,
+      });
+      this.write(
+        context,
+        String(Math.floor(selected[job])),
+        left,
+        top + button * 0.76,
+        { size: this.portrait ? 34 : 25, colour: COLOURS.accent, limit }
+      );
+    });
+  }
+
+  drawForeignLand(context) {
+    const { selected, world } = this;
+    const { x, y, width } = this.orders;
+    const lines =
+      selected.owner === null
+        ? [[text("empty_land"), COLOURS.muted]]
+        : [
+            [text("rival"), TRIBES[selected.owner].tower],
+            [
+              text(`epochs.${world.players[selected.owner].epoch}`),
+              COLOURS.text,
+            ],
+            [
+              text("men", { count: Math.floor(world.men(selected)) }),
+              COLOURS.text,
+            ],
+            [text("tower", { count: Math.ceil(selected.tower) }), COLOURS.text],
+          ];
+    lines.forEach(([words, colour], index) =>
+      this.write(context, words, x, y + 16 + index * 36, {
+        size: 24,
+        colour,
+        limit: width,
+      })
+    );
   }
 
   drawButton(context, { x, y, width, height, label, strong, off }) {

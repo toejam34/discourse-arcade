@@ -1,3 +1,5 @@
+import { TURBO_ROCKS_SONG } from "../songs/turbo-rocks.js";
+
 // Turbo Rocks: fly through a field of rocks, shoot them into smaller rocks,
 // and stay out of the way of what is left.
 const TURN_SPEED = 4.6;
@@ -42,6 +44,7 @@ const COLOURS = {
 
 export default class TurboRocks {
   // Buttons for touch screens, in the order they appear.
+  static music = TURBO_ROCKS_SONG;
   static touch = [
     { action: "left", icon: "rotate-left", side: "left" },
     { action: "right", icon: "rotate-right", side: "left" },
@@ -433,6 +436,10 @@ export default class TurboRocks {
 
   // The two-note pulse that speeds up as the wave goes on.
   stepBeat(dt) {
+    // The soundtrack has a beat of its own.
+    if (this.sound?.hasMusic) {
+      return;
+    }
     if (!this.ship || !this.rocks.length) {
       return;
     }

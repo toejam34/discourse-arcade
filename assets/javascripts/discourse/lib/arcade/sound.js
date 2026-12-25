@@ -1,11 +1,12 @@
 import getURL from "discourse/lib/get-url";
 import I18n from "discourse-i18n";
 import Music, { noiseBuffer } from "./music.js";
+import Recording from "./recording.js";
 
 const LOOK_AHEAD = 0.3;
 const CHECK_EVERY = 100;
 
-// Small synthesised sounds, so games need no audio files.
+// Sound effects are synthesised. Speech and soundtracks may be recordings.
 export default class Sound {
   #context = null;
   #noise = null;
@@ -20,6 +21,10 @@ export default class Sound {
     this.muted = muted;
     this.musicOn = musicOn;
     this.song = null;
+  }
+
+  get hasMusic() {
+    return !!this.song && this.musicOn;
   }
 
   // Browsers only allow sound after a click or key press, so call this then.
@@ -212,7 +217,9 @@ export default class Sound {
     }
 
     if (this.#music?.song !== this.song) {
-      this.#music = new Music(context, this.song, this.#noiseBuffer(context));
+      this.#music = this.song.recording
+        ? new Recording(context, this.song, (url) => this.#load(url))
+        : new Music(context, this.song, this.#noiseBuffer(context));
     }
     this.#music.start();
     const schedule = () =>

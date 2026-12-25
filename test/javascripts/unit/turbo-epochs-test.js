@@ -122,7 +122,7 @@ module("Discourse Arcade | Unit | turbo-epochs", function () {
       press("army:more");
       press("army:more");
       press("army:less");
-      assert.strictEqual(home.army, 5);
+      assert.strictEqual(home.army, 1);
 
       press("send");
       const [target] = home.neighbours;
@@ -134,6 +134,80 @@ module("Discourse Arcade | Unit | turbo-epochs", function () {
       step(game, { taps: [{ x: target.x, y: target.y }] });
       assert.strictEqual(game.selected, target);
     });
+  });
+
+  test("holding a button or key moves more and more men", function (assert) {
+    const hold = (seconds, first, during) => {
+      const game = newGame();
+      withoutRivals(game.world);
+      step(game, first(game));
+      for (let i = 1; i < seconds * 60; i++) {
+        step(game, during);
+      }
+      step(game);
+      const { army } = game.selected;
+      for (let i = 0; i < 60; i++) {
+        step(game);
+      }
+      assert.strictEqual(game.selected.army, army, "letting go stops it");
+      return army;
+    };
+    const button = (game) => {
+      const { x, y } = game.buttons.find(
+        ({ action }) => action === "army:more"
+      );
+      return { taps: [{ x: x + 5, y: y + 5 }], down: true };
+    };
+    const key = new Set(["army"]);
+
+    assert.strictEqual(hold(0.2, button, { down: true }), 1);
+    assert.true(hold(2, button, { down: true }) >= 15);
+    assert.true(
+      hold(2, () => ({ pressed: key, held: key }), { held: key }) >= 15
+    );
+  });
+
+  test("the view follows an army to where it arrives", function (assert) {
+    const game = newGame();
+    withoutRivals(game.world);
+    const home = game.selected;
+    const [target] = home.neighbours;
+    game.world.assign(home, "army", 8);
+    game.act("send");
+    game.choose(target);
+    for (let i = 0; i < 3 * 60; i++) {
+      step(game);
+    }
+    assert.strictEqual(game.selected, target);
+  });
+
+  test("the close-up shows everyone, in every epoch and in battle", function (assert) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 960;
+    canvas.height = 640;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const pictures = new Set();
+
+    for (let epoch = 0; epoch <= 9; epoch++) {
+      const game = newGame();
+      withoutRivals(game.world);
+      const { scene, selected, world } = game;
+      world.players.forEach((player) => (player.epoch = epoch));
+      Object.assign(selected, { idle: 4, research: 3, build: 2, army: 12 });
+      game.draw(context);
+      assert.strictEqual(scene.people.length, 21);
+      pictures.add(canvas.toDataURL());
+
+      selected.sieges = [{ owner: 1, men: 14 }];
+      for (let i = 0; i < 8 * 60; i++) {
+        step(game);
+        if (i % 4 === 0) {
+          game.draw(context);
+        }
+      }
+      assert.true(scene.fallen.length > 0, `epoch ${epoch} has losses`);
+    }
+    assert.strictEqual(pictures.size, 10, "every epoch looks different");
   });
 
   test("doing nothing loses the game", function (assert) {
