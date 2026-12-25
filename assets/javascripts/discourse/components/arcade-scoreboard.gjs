@@ -1,15 +1,17 @@
 import Component from "@glimmer/component";
-import { concat, fn } from "@ember/helper";
+import { concat, fn, hash } from "@ember/helper";
 import { action } from "@ember/object";
 import { service } from "@ember/service";
 import { ajax } from "discourse/lib/ajax";
 import { popupAjaxError } from "discourse/lib/ajax-error";
 import { userPath } from "discourse/lib/url";
+import { not } from "discourse/truth-helpers";
 import DButton from "discourse/ui-kit/d-button";
 import dAvatar from "discourse/ui-kit/helpers/d-avatar";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 import { formatScore } from "../lib/arcade/format.js";
+import { stageName, stagesName } from "../lib/arcade/registry.js";
 
 const PERIODS = ["all", "month", "week"];
 
@@ -25,8 +27,34 @@ export default class ArcadeScoreboard extends Component {
     }));
   }
 
+  get key() {
+    return this.args.board.game.key;
+  }
+
+  get stagesName() {
+    return stagesName(this.key);
+  }
+
+  // The name of the island or level that this scoreboard is about.
+  get stageName() {
+    const { stage } = this.args.board;
+    return stage ? stageName(this.key, stage) : null;
+  }
+
+  // The best player on each island or level.
+  get stages() {
+    return this.args.board.stages?.map((item) => ({
+      ...item,
+      name: stageName(this.key, item.stage),
+    }));
+  }
+
+  get showsStages() {
+    return !!this.stages || !!this.stageName;
+  }
+
   get rows() {
-    const { scores, me } = this.args.board;
+    const { scores = [], me } = this.args.board;
     const rows = scores.map((entry) => ({
       ...entry,
       isMe: entry.user.id === this.currentUser.id,
@@ -41,18 +69,16 @@ export default class ArcadeScoreboard extends Component {
 
   @action
   remove(user) {
-    const { key } = this.args.board.game;
-
     this.dialog.deleteConfirm({
       message: i18n("arcade.remove_scores_confirm", {
         username: user.username,
       }),
       didConfirm: async () => {
         try {
-          await ajax(`/arcade/api/games/${key}/scores/${user.id}.json`, {
+          await ajax(`/arcade/api/games/${this.key}/scores/${user.id}.json`, {
             type: "DELETE",
           });
-          await this.args.onChange(this.args.board.period);
+          await this.args.onChange();
         } catch (error) {
           popupAjaxError(error);
         }
@@ -64,6 +90,33 @@ export default class ArcadeScoreboard extends Component {
     <aside aria-busy={{if @loading "true"}} class="arcade-scoreboard">
       <h2>{{dIcon "trophy"}} {{i18n "arcade.scoreboard"}}</h2>
 
+      {{#if @board.game.stages}}
+        <div class="arcade-scoreboard__views">
+          <DButton
+            class={{concat
+              "btn-small arcade-scoreboard__whole "
+              (if this.showsStages "btn-default" "btn-primary")
+            }}
+            @action={{fn @onChange (hash list=false stage=null)}}
+            @ariaPressed={{not this.showsStages}}
+            @label="arcade.whole_game"
+          />
+          <DButton
+            class={{concat
+              "btn-small arcade-scoreboard__stages-button "
+              (if this.showsStages "btn-primary" "btn-default")
+            }}
+            @action={{fn @onChange (hash list=true stage=null)}}
+            @ariaPressed={{this.showsStages}}
+            @translatedLabel={{this.stagesName}}
+          />
+        </div>
+      {{/if}}
+
+      {{#if this.stageName}}
+        <h3 class="arcade-scoreboard__stage-name">{{this.stageName}}</h3>
+      {{/if}}
+
       <div class="arcade-scoreboard__periods">
         {{#each this.periods key="key" as |period|}}
           <DButton
@@ -72,14 +125,43 @@ export default class ArcadeScoreboard extends Component {
               (if period.active "btn-primary" "btn-default")
             }}
             data-period={{period.key}}
-            @action={{fn @onChange period.key}}
+            @action={{fn @onChange (hash period=period.key)}}
             @ariaPressed={{period.active}}
             @label={{period.label}}
           />
         {{/each}}
       </div>
 
-      {{#if this.rows}}
+      {{#if this.stages}}
+        <ol class="arcade-scoreboard__stages">
+          {{#each this.stages key="stage" as |item|}}
+            <li>
+              <DButton
+                class="btn-flat arcade-scoreboard__stage"
+                data-stage={{item.stage}}
+                @action={{fn @onChange (hash list=false stage=item.stage)}}
+              >
+                <span
+                  class="arcade-scoreboard__stage-title"
+                >{{item.name}}</span>
+                {{#if item.champion}}
+                  {{dAvatar item.champion.user imageSize="tiny"}}
+                  <span class="arcade-scoreboard__stage-champion">
+                    {{item.champion.user.username}}
+                  </span>
+                  <span class="arcade-scoreboard__score">
+                    {{formatScore item.champion.score}}
+                  </span>
+                {{else}}
+                  <span class="arcade-scoreboard__stage-champion --nobody">
+                    {{i18n "arcade.nobody_yet"}}
+                  </span>
+                {{/if}}
+              </DButton>
+            </li>
+          {{/each}}
+        </ol>
+      {{else if this.rows}}
         <ol class="arcade-scoreboard__rows">
           {{#each this.rows key="user.id" as |row|}}
             <li

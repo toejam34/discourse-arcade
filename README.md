@@ -41,6 +41,8 @@ To try it before your members see it, first set `arcade_allowed_groups` to
 ## Scores
 
 - Each member appears once on a scoreboard, with their best score.
+- Games with islands or levels also have a scoreboard for each of them. That
+  score counts as soon as the island is won, even if the game is never finished.
 - The server records when a game starts. It takes one score for each game, and
   refuses a score that is too high for the time played. This stops simple
   cheating. The games run in the browser, so a determined cheat can still get

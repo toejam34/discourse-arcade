@@ -21,14 +21,19 @@ export default class ArcadeGame extends Component {
   }
 
   @action
-  async load(period = this.board.period) {
+  async load({
+    period = this.board.period,
+    stage = this.board.stage,
+    list = !!this.board.stages,
+  } = {}) {
     const request = ++this.#latest;
     this.loading = true;
 
     try {
-      const board = await ajax(`/arcade/api/games/${this.args.gameKey}.json`, {
-        data: { period },
-      });
+      const path = `/arcade/api/games/${this.args.gameKey}`;
+      const board = list
+        ? await ajax(`${path}/stages.json`, { data: { period } })
+        : await ajax(`${path}.json`, { data: { period, stage } });
       // A slower, older answer must not replace a newer one.
       if (request === this.#latest) {
         this.updatedBoard = board;

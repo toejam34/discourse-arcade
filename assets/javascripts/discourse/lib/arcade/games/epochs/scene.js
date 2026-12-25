@@ -3,11 +3,12 @@ import {
   ATTACK,
   BARE_HANDS,
   DEFEND,
+  figure,
   flies,
   MACHINES,
   POSES,
 } from "./soldiers.js";
-import { levelOf, NUCLEAR } from "./world.js";
+import { listArms, NUCLEAR } from "./world.js";
 
 // The close-up of one land. It only shows what the rules decide: people
 // appear, change jobs, march and fall to match the numbers. It therefore uses
@@ -244,6 +245,40 @@ export default class Scene {
         this.arrive("siege", id);
       }
     });
+
+    this.handOut(this.group("army"), sector.army, sector.arms);
+    sector.sieges.forEach(({ owner, men, arms }) =>
+      this.handOut(this.group("siege", owner), men, arms)
+    );
+  }
+
+  // Gives as many figures each weapon as there are men with it. Whoever already
+  // carries the right one keeps it.
+  handOut(group, men, arms) {
+    if (!group.length) {
+      return;
+    }
+    const wanted = [];
+    let sum = 0;
+    listArms(arms).forEach(([level, armed]) => {
+      sum += armed;
+      const until = Math.round((sum / Math.max(men, 0.01)) * group.length);
+      while (wanted.length < Math.min(until, group.length)) {
+        wanted.push(level);
+      }
+    });
+    while (wanted.length < group.length) {
+      wanted.push(-1);
+    }
+    group
+      .filter((man) => {
+        const index = wanted.indexOf(man.weapon);
+        if (index >= 0) {
+          wanted.splice(index, 1);
+        }
+        return index < 0;
+      })
+      .forEach((man) => (man.weapon = wanted.shift()));
   }
 
   arrive(role, owner) {
@@ -253,6 +288,7 @@ export default class Scene {
     this.people.push({
       role,
       owner,
+      weapon: -1,
       x: fromAfar ? EAST + between(-20, 0) : TOWER.x + between(-6, 6),
       y: fromAfar ? this.row(Math.random()) : TOWER.y + 38,
       spot: null,
@@ -278,7 +314,12 @@ export default class Scene {
   }
 
   fall(man) {
-    this.fallen.push({ ...man, sheet: this.sheetOf(man), since: this.time });
+    this.fallen.push({
+      ...man,
+      epoch: this.world.players[man.owner].epoch,
+      weapon: this.weaponOf(man),
+      since: this.time,
+    });
   }
 
   // When an army leaves this land, its figures walk off in that direction.
@@ -299,43 +340,35 @@ export default class Scene {
 
   // --- who carries what ---
 
-  // The epoch of the weapons that a group carries, or -1 for bare hands.
-  levelFor({ role, owner }) {
-    if (role === "siege") {
-      const siege = this.sector.sieges.find((other) => other.owner === owner);
-      return siege ? levelOf(siege.power / siege.men) : -1;
-    }
-    const { army, power } = this.sector;
-    return army > 0.5 ? levelOf(power / army) : -1;
-  }
-
-  // Which sheet of clothes and weapons: that of the weapon's epoch.
-  sheetOf(man) {
-    const { epoch, defence } = this.world.players[man.owner];
+  // The epoch of what a man fights with, or -1 for bare hands. His clothes are
+  // always those of the epoch that his tribe has reached.
+  weaponOf(man) {
     if (man.role !== "army" && man.role !== "siege") {
-      return epoch;
+      return -1;
     }
-    const level = Math.max(
-      this.levelFor(man),
-      man.role === "army" && this.besieged ? defence : -1
-    );
-    return Math.min(level < 0 ? epoch : level, 9);
+    return this.isDefending(man)
+      ? this.world.players[man.owner].defence
+      : man.weapon;
   }
 
+  // At home, soldiers use what was designed for defence, unless they carry
+  // something later.
   isDefending(man) {
+    const { defence } = this.world.players[man.owner];
     return (
       man.role === "army" &&
       this.besieged &&
-      this.world.players[man.owner].defence >= 0
+      defence >= 0 &&
+      defence >= man.weapon
     );
   }
 
   fightOf(man) {
-    if (this.isDefending(man)) {
-      return DEFEND[this.sheetOf(man)];
+    const weapon = this.weaponOf(man);
+    if (weapon < 0) {
+      return BARE_HANDS;
     }
-    const level = this.levelFor(man);
-    return level < 0 ? BARE_HANDS : ATTACK[Math.min(level, 9)];
+    return (this.isDefending(man) ? DEFEND : ATTACK)[weapon];
   }
 
   // --- where everyone stands ---
@@ -443,7 +476,7 @@ export default class Scene {
         man.y += (dy / distance) * reach;
         man.stride += dt * 13 * hurry;
         man.walking = true;
-        man.pose = soldier && this.levelFor(man) >= 0 ? "march" : "stroll";
+        man.pose = soldier && man.weapon >= 0 ? "march" : "stroll";
         if (Math.abs(dx) > 4) {
           man.flip = dx < 0;
         }
@@ -508,7 +541,7 @@ export default class Scene {
     } else if (man.role === "army" && !this.besieged) {
       // Drill: the whole army takes aim together now and then.
       man.flip = false;
-      const armed = this.levelFor(man) >= 0;
+      const armed = man.weapon >= 0;
       const pose = armed ? (this.time % 7 > 5.4 ? "aim" : "rest") : "stand";
       man.pose = pose;
     }
@@ -602,24 +635,25 @@ export default class Scene {
       {
         owner: this.owner,
         role: "army",
-        men: this.sector.army,
+        arms: this.sector.arms,
         targets: this.besiegers,
         side: 1,
       },
-      ...this.sector.sieges.map(({ owner, men }) => ({
+      ...this.sector.sieges.map(({ owner, arms }) => ({
         owner,
         role: "siege",
-        men,
+        arms,
         targets: this.group("army"),
         side: -1,
       })),
     ];
     return groups.flatMap((group) => {
-      const level = this.levelFor(group);
-      const kind = level < 0 ? null : ATTACK[Math.min(level, 9)].heavy;
+      // Those with the latest weapons bring their machines.
+      const [[level, men] = [0, 0]] = listArms(group.arms);
+      const { heavy: kind } = ATTACK[level];
       const most = this.besieged ? 3 : 1;
       const count = kind
-        ? Math.min(Math.floor(group.men / MEN_PER_MACHINE), most)
+        ? Math.min(Math.floor(men / MEN_PER_MACHINE), most)
         : 0;
       return Array.from({ length: count }, (_, index) => ({
         ...group,
@@ -675,7 +709,7 @@ export default class Scene {
     }
     const defending = this.isDefending(man);
     const { rate, shot } = this.fightOf(man);
-    const armed = defending || this.levelFor(man) >= 0;
+    const armed = this.weaponOf(man) >= 0;
     man.flip = man.role === "siege";
     if (man.poseFor <= 0) {
       man.pose = armed ? (defending ? "defendAim" : "aim") : "lift";
@@ -987,7 +1021,11 @@ export default class Scene {
   // A tribe with the nuclear missile keeps it ready next to the camp.
   launcher(context) {
     const player = this.world.players[this.owner];
-    if (this.owner === null || player.weapon < NUCLEAR || this.besieged) {
+    if (
+      this.owner === null ||
+      !player.weapons.includes(NUCLEAR) ||
+      this.besieged
+    ) {
       return [];
     }
     const y = FIELD.top - 22;
@@ -1047,7 +1085,7 @@ export default class Scene {
   }
 
   paintMan(context, man) {
-    const { x, y, owner, walking, stride, flip } = man;
+    const { x, owner, walking, stride } = man;
     const cheering =
       this.time < this.cheerUntil && owner === this.owner && !walking;
     const frames = POSES[cheering ? "cheer" : man.pose];
@@ -1063,30 +1101,28 @@ export default class Scene {
         : man.poseFor > 0.13
           ? 0
           : 1;
-    drawFrame(
-      context,
-      art(`men-${this.sheetOf(man)}`, this.colours[owner]),
-      SHEETS.men,
-      frames[step % frames.length],
-      x,
-      y,
-      { flip }
-    );
+    this.paintFigure(context, frames[step % frames.length], {
+      ...man,
+      epoch: this.world.players[owner].epoch,
+      weapon: this.weaponOf(man),
+    });
     context.globalAlpha = 1;
   }
 
-  paintFallen(context, { x, y, owner, flip, sheet, since }) {
-    const age = this.time - since;
+  paintFigure(context, frame, { epoch, weapon, owner, x, y, flip }) {
+    const colour = this.colours[owner];
+    const armed = figure(epoch, weapon, frame);
+    const sheet = art(armed.sheet, colour);
+    // Until his own sheet has loaded, he looks like the others of his epoch.
+    const source = sheet ?? art(`men-${epoch}`, colour);
+    const index = sheet ? armed.frame : frame;
+    drawFrame(context, source, SHEETS.men, index, x, y, { flip });
+  }
+
+  paintFallen(context, man) {
+    const age = this.time - man.since;
     context.globalAlpha = Math.min(FALLEN_SECONDS - age, 1);
-    drawFrame(
-      context,
-      art(`men-${sheet}`, this.colours[owner]),
-      SHEETS.men,
-      POSES[age < 0.18 ? "fall" : "dead"][0],
-      x,
-      y,
-      { flip }
-    );
+    this.paintFigure(context, POSES[age < 0.18 ? "fall" : "dead"][0], man);
     context.globalAlpha = 1;
   }
 

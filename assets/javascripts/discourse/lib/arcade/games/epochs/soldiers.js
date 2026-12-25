@@ -17,6 +17,29 @@ export const POSES = {
   defendRest: [31],
 };
 
+// Soldiers with a weapon from before their own epoch have a sheet to
+// themselves. It only has the pictures in which the weapon is seen.
+const WITH_WEAPON = [
+  ...POSES.march,
+  ...POSES.rest,
+  ...POSES.aim,
+  ...POSES.strike,
+  ...POSES.cheer,
+  ...POSES.fall,
+  ...POSES.defendAim,
+  ...POSES.defendStrike,
+  ...POSES.defendRest,
+];
+
+// The sheet and the frame for a man in the clothes of one epoch with the
+// weapon of another. weapon is -1 if he has none.
+export function figure(epoch, weapon, frame) {
+  const index = WITH_WEAPON.indexOf(frame);
+  return weapon < 0 || weapon === epoch || index < 0
+    ? { sheet: `men-${epoch}`, frame }
+    : { sheet: `men-${epoch}-${weapon}`, frame: index };
+}
+
 // range: how far apart the sides stand. rate: seconds between two attacks.
 // Without a shot, they fight hand to hand.
 export const ATTACK = [

@@ -40,6 +40,10 @@ describe DiscourseArcade::ArcadeController do
       expect(response.status).to eq(403)
       put "/arcade/api/plays/#{play.id}.json", params: { score: 5 }
       expect(response.status).to eq(403)
+      put "/arcade/api/plays/#{play.id}/stages/1.json", params: { score: 5 }
+      expect(response.status).to eq(403)
+      get "/arcade/api/games/epochs/stages.json"
+      expect(response.status).to eq(403)
       delete "/arcade/api/games/#{game.key}/scores/#{user.id}.json"
       expect(response.status).to eq(403)
       expect(DiscourseArcade::Play.count).to eq(1)
@@ -136,6 +140,54 @@ describe DiscourseArcade::ArcadeController do
       expect(play.reload.score).to eq(nil)
     end
 
+    context "with stages" do
+      let(:game) { DiscourseArcade::Games.find("epochs") }
+
+      def win(play_id, stage, score)
+        put "/arcade/api/plays/#{play_id}/stages/#{stage}.json", params: { score: score }
+        response.status
+      end
+
+      it "keeps the score of every stage, also when the game is never finished" do
+        play_id = start_play
+        expect(win(play_id, 1, 700)).to eq(200)
+        expect(win(play_id, 2, 900)).to eq(200)
+
+        get "/arcade/api/games/epochs/stages.json"
+        stages = response.parsed_body["stages"]
+        expect(stages.size).to eq(28)
+        expect(stages.map { |item| item.dig("champion", "score") }.first(3)).to eq([700, 900, nil])
+
+        get "/arcade/api/games/epochs.json", params: { stage: 2 }
+        expect(response.parsed_body["stage"]).to eq(2)
+        expect(response.parsed_body["me"]["score"]).to eq(900)
+        get "/arcade/api/games/epochs.json"
+        expect(response.parsed_body["scores"]).to eq([])
+      end
+
+      it "refuses stages out of order, twice, unknown, or with impossible scores" do
+        play_id = start_play
+        expect(win(play_id, 2, 100)).to eq(422)
+        expect(win(play_id, 1, 500_000)).to eq(422)
+        expect(win(play_id, 1, 100)).to eq(200)
+        expect(win(play_id, 1, 200)).to eq(422)
+        expect(win(play_id, 29, 100)).to eq(400)
+        expect(win(play_id, 0, 100)).to eq(400)
+
+        put "/arcade/api/plays/#{play_id}.json", params: { score: 100 }
+        expect(win(play_id, 2, 100)).to eq(422)
+        expect(DiscourseArcade::StageScore.pluck(:stage, :score)).to eq([[1, 100]])
+      end
+
+      it "refuses stages of someone else's play and of games without any" do
+        play = DiscourseArcade::Play.start!(user: other_user, game: game)
+        expect(win(play.id, 1, 100)).to eq(404)
+        rocks = DiscourseArcade::Games.find("rocks")
+        play = DiscourseArcade::Play.start!(user: user, game: rocks)
+        expect(win(play.id, 1, 100)).to eq(400)
+      end
+    end
+
     it "refuses unknown games and periods" do
       post "/arcade/api/games/nope/plays.json"
       expect(response.status).to eq(404)
@@ -162,12 +214,21 @@ describe DiscourseArcade::ArcadeController do
     add_score(user, 100)
     add_score(user, 200)
     kept = add_score(other_user, 50)
+    DiscourseArcade::StageScore.create!(
+      play_id: kept.id + 1,
+      user: user,
+      game_key: game.key,
+      stage: 1,
+      score: 100,
+      finished_at: Time.zone.now,
+    )
     sign_in(admin)
 
     delete "/arcade/api/games/#{game.key}/scores/#{user.id}.json"
 
     expect(response.status).to eq(200)
     expect(DiscourseArcade::Play.all).to contain_exactly(kept)
+    expect(DiscourseArcade::StageScore.count).to eq(0)
     expect(UserHistory.last.custom_type).to eq("arcade_scores_removed")
   end
 

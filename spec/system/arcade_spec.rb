@@ -84,6 +84,27 @@ describe "Arcade" do
     end
   end
 
+  it "shows who is the best on every island" do
+    DiscourseArcade::StageScore.create!(
+      play_id: 1,
+      user: rival,
+      game_key: "epochs",
+      stage: 2,
+      score: 4_321,
+      finished_at: 1.hour.ago,
+    )
+    sign_in(user)
+    visit("/arcade/epochs")
+    find(".arcade-scoreboard__stages-button").click
+    expect(page).to have_css(".arcade-scoreboard__stage", count: 28)
+    find(".arcade-scoreboard__stage[data-stage='2']", text: rival.username).click
+    expect(page).to have_css(".arcade-scoreboard__stage-name", text: "Banjo")
+    expect(page).to have_css(".arcade-scoreboard__row", text: "4,321")
+
+    find(".arcade-scoreboard__whole").click
+    expect(page).to have_no_css(".arcade-scoreboard__row")
+  end
+
   it "lets staff remove a member's scores" do
     sign_in(admin)
     visit("/arcade/rocks")

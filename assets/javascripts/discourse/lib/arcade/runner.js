@@ -68,12 +68,13 @@ export default class Runner {
     }
   };
 
-  constructor({ canvas, game, onGameOver, onPauseChange }) {
+  constructor({ canvas, game, onGameOver, onPauseChange, onStageWon }) {
     this.canvas = canvas;
     this.context = canvas.getContext("2d");
     this.game = game;
     this.onGameOver = onGameOver;
     this.onPauseChange = onPauseChange;
+    this.onStageWon = onStageWon;
     this.paused = false;
     this.running = false;
     this.#keys = game.constructor.keys;
@@ -167,6 +168,7 @@ export default class Runner {
       this.#pointer = null;
       this.#taps = [];
 
+      this.game.stagesWon?.splice(0).forEach((won) => this.onStageWon?.(won));
       if (this.game.over) {
         this.#draw();
         this.stop();

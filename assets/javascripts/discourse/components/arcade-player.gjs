@@ -16,6 +16,9 @@ import { gameControls } from "../lib/arcade/registry.js";
 import Runner from "../lib/arcade/runner.js";
 import Sound from "../lib/arcade/sound.js";
 
+// How long to wait before trying again to save the score of a stage.
+const RETRY_AFTER = [2000, 8000];
+
 const MUTED_KEY = "arcade-muted";
 const MUSIC_OFF_KEY = "arcade-music-off";
 
@@ -35,6 +38,8 @@ export default class ArcadePlayer extends Component {
 
   sound = new Sound({ muted: this.muted, musicOn: this.musicOn });
   playId = null;
+  // Stages are saved one after the other, and before the final score.
+  stagesSaved = Promise.resolve();
 
   setupCanvas = modifier((canvas) => {
     this.canvas = canvas;
@@ -141,6 +146,7 @@ export default class ArcadePlayer extends Component {
       game: new this.args.game({ ...this.size, sound: this.sound }),
       onGameOver: this.finished,
       onPauseChange: this.pauseChanged,
+      onStageWon: this.stageWon,
     });
     this.phase = "playing";
     this.sound.playSong(this.args.game.music ?? null);
@@ -151,6 +157,36 @@ export default class ArcadePlayer extends Component {
   pauseChanged(paused) {
     this.phase = paused ? "paused" : "playing";
     this.sound.playSong(paused ? null : (this.args.game.music ?? null));
+  }
+
+  // The game goes on in the meantime.
+  @action
+  stageWon({ stage, score }) {
+    const { playId } = this;
+    this.stagesSaved = this.stagesSaved.then(() =>
+      this.saveStage(playId, stage, score)
+    );
+  }
+
+  async saveStage(playId, stage, score) {
+    for (const wait of [...RETRY_AFTER, null]) {
+      try {
+        await ajax(`/arcade/api/plays/${playId}/stages/${stage}.json`, {
+          type: "PUT",
+          data: { score },
+        });
+        if (!this.isDestroying) {
+          this.args.onScoreSaved?.();
+        }
+        return;
+      } catch (error) {
+        const refused = error.jqXHR?.status >= 400 && error.jqXHR.status < 500;
+        if (wait === null || refused) {
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    }
   }
 
   @action
@@ -164,6 +200,7 @@ export default class ArcadePlayer extends Component {
   async save() {
     this.phase = "saving";
     this.saveError = null;
+    await this.stagesSaved;
 
     try {
       const { personal_best } = await ajax(

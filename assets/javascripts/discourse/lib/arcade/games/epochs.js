@@ -4,14 +4,17 @@ import { art, drawFrame, makeCanvas, preload, SHEETS } from "./epochs/art.js";
 import Scene, { preloadLands } from "./epochs/scene.js";
 import { MACHINES, POSES } from "./epochs/soldiers.js";
 import World, {
+  armedMen,
   BUILDINGS,
   DESIGNS,
   epochOf,
+  EPOCHS_AHEAD,
   ISLANDS_PER_EPOCH,
   JOBS,
   LAST_EPOCH,
   LAST_ISLAND,
   LEADERS,
+  listArms,
   NUCLEAR,
   NUKE_COST,
   PLAYER,
@@ -129,6 +132,10 @@ function text(key, options) {
   return i18n(`arcade.games.epochs.ui.${key}`, options);
 }
 
+function islandName(island) {
+  return i18n(`arcade.games.epochs.stage_names.${island}`);
+}
+
 function within(point, { x, y, width, height }) {
   return (
     point.x >= x &&
@@ -184,6 +191,8 @@ export default class Epochs {
     this.quietUntil = 0;
     this.talkUntil = 0;
     this.clashIn = 0;
+    // The islands that were just won, for their own scoreboards.
+    this.stagesWon = [];
     this.speed = 1;
     this.menLeft = MEN_PER_EPOCH;
     sound?.prepare(
@@ -281,12 +290,24 @@ export default class Epochs {
           this.sending === "army"
             ? text("choose_target")
             : text("send", { count: Math.floor(this.selected.army) }),
+        note: this.armsNote,
         ...this.sendAt,
         strong: true,
         off: this.selected.army < 1,
       },
       ...this.missileButton,
     ];
+  }
+
+  // Which weapons the army of this land really carries: "12 Pike · 3 Unarmed".
+  get armsNote() {
+    const { army, arms } = this.selected;
+    return [...listArms(arms), [-1, army - armedMen(arms)]]
+      .map(([level, men]) => [level, Math.round(men)])
+      .filter(([, men]) => men > 0)
+      .slice(0, 3)
+      .map(([level, men]) => `${men} ${text(`arms.${level}`)}`)
+      .join(" · ");
   }
 
   get speedButton() {
@@ -315,7 +336,7 @@ export default class Epochs {
 
   get missileButton() {
     const { player, world } = this;
-    if (player.weapon < NUCLEAR) {
+    if (!player.weapons.includes(NUCLEAR)) {
       return [];
     }
     const ready = world.canLaunch(player);
@@ -448,6 +469,12 @@ export default class Epochs {
             names.push(`${name}-${other}`);
           }
         });
+        // Soldiers who still carry something older.
+        const { weapons, defence } = this.player;
+        [...weapons, defence]
+          .filter((level) => level >= 0 && level < other)
+          .filter((level) => other - level <= EPOCHS_AHEAD)
+          .forEach((level) => names.push(`men-${other}-${level}`));
         preload(names.flatMap((name) => [name, `${name}-tint`]));
       });
   }
@@ -508,6 +535,10 @@ export default class Epochs {
     const { island } = this.world;
     this.bonus = this.world.islandBonus();
     this.earned = this.score + this.bonus;
+    this.stagesWon.push({
+      stage: island,
+      score: this.world.points + this.bonus,
+    });
     this.world.points = 0;
     if (island === LAST_ISLAND) {
       this.endingIn = ISLAND_SECONDS;
@@ -586,7 +617,7 @@ export default class Epochs {
     this.menLeft -= this.landing;
     this.phase = "play";
     this.message = {
-      text: text(`islands.${this.world.island}`),
+      text: islandName(this.world.island),
       until: this.time + 3,
     };
     this.sound?.tone({ from: 220, to: 440, seconds: 0.4, type: "triangle" });
@@ -642,14 +673,17 @@ export default class Epochs {
     const { players, sectors } = this.world;
     const siege = sectors
       .flatMap(({ owner, sieges }) =>
-        sieges.map((other) => ({ defender: owner, attacker: other.owner }))
+        sieges.map((attacker) => ({ defender: owner, attacker }))
       )
-      .find((sides) => Object.values(sides).includes(PLAYER));
+      .find(({ defender, attacker }) =>
+        [defender, attacker.owner].includes(PLAYER)
+      );
     if (siege && this.sound) {
       this.clashIn = 0.12 + this.random() * 0.25;
-      const side = this.random() < 0.5 ? siege.attacker : siege.defender;
-      const { epoch } = players[side];
-      WEAPONS.find(({ from }) => epoch >= from).play(this.sound);
+      const [[carried] = [0]] = listArms(siege.attacker.arms);
+      const { defence } = players[siege.defender];
+      const level = this.random() < 0.5 ? carried : Math.max(defence, 0);
+      WEAPONS.find(({ from }) => level >= from).play(this.sound);
     }
   }
 
@@ -1214,13 +1248,10 @@ export default class Epochs {
       limit: 104,
     });
     this.plate(context, x + width - 172, y + 12, 160, 38);
-    this.write(
-      context,
-      text(`islands.${this.world.island}`),
-      x + width - 92,
-      y + 32,
-      { align: "center", limit: 146 }
-    );
+    this.write(context, islandName(this.world.island), x + width - 92, y + 32, {
+      align: "center",
+      limit: 146,
+    });
     this.drawStrength(context, middle, y + 12);
 
     const landing = this.phase === "land";
@@ -1499,7 +1530,7 @@ export default class Epochs {
   }
 
   drawButton(context, button) {
-    const { x, y, width, height, label, strong, alarm, off } = button;
+    const { x, y, width, height, label, note, strong, alarm, off } = button;
     const [top, bottom] =
       off || !(strong || alarm)
         ? ["#646c7c", "#3a404c"]
@@ -1514,12 +1545,22 @@ export default class Epochs {
     this.bevel(context, button);
     const wide = strong || alarm;
     const onYellow = strong && !off;
-    this.write(context, label, x + width / 2, y + height / 2 + 1, {
+    const style = {
       align: "center",
-      size: wide ? 22 : button.small ? 20 : 34,
       colour: off ? "#98a0ae" : onYellow ? "#1b1606" : COLOURS.text,
       dark: onYellow,
       limit: width - 14,
+    };
+    const middle = y + height / 2 + 1;
+    this.write(context, label, x + width / 2, middle - (note ? 8 : 0), {
+      ...style,
+      size: wide ? 22 : button.small ? 20 : 34,
     });
+    if (note) {
+      this.write(context, note, x + width / 2, middle + 12, {
+        ...style,
+        size: 16,
+      });
+    }
   }
 }

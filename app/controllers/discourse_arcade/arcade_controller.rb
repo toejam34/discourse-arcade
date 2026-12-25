@@ -18,18 +18,40 @@ module DiscourseArcade
     end
 
     def show
-      period = params[:period].presence || "all"
-      raise Discourse::InvalidParameters.new(:period) if Scoreboard::PERIODS.exclude?(period)
+      game = find_game
+      period = find_period
+      stage = find_stage(game) if params[:stage].present?
 
-      board = Scoreboard.new(find_game, period: period)
+      board = Scoreboard.new(game, period: period, stage: stage)
       render json: {
                game: {
-                 key: board.game.key,
+                 key: game.key,
+                 stages: game.stages,
                },
                period: period,
+               stage: stage,
                scores: board.top.map { |entry| entry_json(entry) },
                me: entry_json(board.for_user(current_user)),
                can_remove_scores: guardian.can_remove_arcade_score?,
+             }
+    end
+
+    # Who is the best on each island or level.
+    def stages
+      game = find_game
+      period = find_period
+      champions =
+        (1..game.stages).map do |stage|
+          board = Scoreboard.new(game, period: period, stage: stage)
+          { stage: stage, champion: entry_json(board.top(1).first) }
+        end
+      render json: {
+               game: {
+                 key: game.key,
+                 stages: game.stages,
+               },
+               period: period,
+               stages: champions,
              }
     end
 
@@ -41,11 +63,8 @@ module DiscourseArcade
     end
 
     def finish
-      play = Play.find_by(id: params.require(:id).to_i, user_id: current_user.id)
-      raise Discourse::NotFound if !play
-
-      score = Integer(params.require(:score).to_s, 10, exception: false)
-      raise Discourse::InvalidParameters.new(:score) if !score
+      play = find_play
+      score = find_score
 
       game = Games.find(play.game_key)
       raise Discourse::NotFound if !game
@@ -58,6 +77,15 @@ module DiscourseArcade
       render json: { score: score, personal_best: score > previous_best }
     end
 
+    def finish_stage
+      play = find_play
+      stage = find_stage(Games.find(play.game_key) || raise(Discourse::NotFound))
+      if !play.finish_stage(stage, find_score)
+        return render_json_error(I18n.t("arcade.errors.score_refused"), status: 422)
+      end
+      render json: success_json
+    end
+
     # Clears a member's scores for a game, not just the best one: otherwise the
     # next best score of the same run of cheating would take its place.
     def remove_scores
@@ -68,6 +96,7 @@ module DiscourseArcade
       raise Discourse::NotFound if !user
 
       count = Play.finished.where(game_key: game.key, user_id: user.id).delete_all
+      count += StageScore.where(game_key: game.key, user_id: user.id).delete_all
       StaffActionLogger.new(current_user).log_custom(
         "arcade_scores_removed",
         game: game.key,
@@ -87,6 +116,28 @@ module DiscourseArcade
 
     def find_game
       Games.find(params[:key]) || raise(Discourse::NotFound)
+    end
+
+    def find_play
+      Play.find_by(id: params.require(:id).to_i, user_id: current_user.id) ||
+        raise(Discourse::NotFound)
+    end
+
+    def find_score
+      Integer(params.require(:score).to_s, 10, exception: false) ||
+        raise(Discourse::InvalidParameters.new(:score))
+    end
+
+    def find_period
+      period = params[:period].presence || "all"
+      raise Discourse::InvalidParameters.new(:period) if Scoreboard::PERIODS.exclude?(period)
+      period
+    end
+
+    def find_stage(game)
+      stage = Integer(params.require(:stage).to_s, 10, exception: false)
+      raise Discourse::InvalidParameters.new(:stage) if !stage || !game.stage?(stage)
+      stage
     end
 
     def game_json(game)

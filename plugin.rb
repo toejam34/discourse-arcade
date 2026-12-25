@@ -2,7 +2,7 @@
 
 # name: discourse-arcade
 # about: An arcade of browser games for signed-in members, with a scoreboard for every game
-# version: 0.6.0
+# version: 0.7.0
 # authors: TurboRenault
 # url: https://github.com/toejam34/discourse-arcade
 # required_version: 2027.1.0-latest
@@ -41,8 +41,13 @@ after_initialize do
   add_to_serializer(:current_user, :can_play_arcade) { scope.can_play_arcade? }
 
   on(:merging_users) do |source_user, target_user|
-    DiscourseArcade::Play.where(user_id: source_user.id).update_all(user_id: target_user.id)
+    [DiscourseArcade::Play, DiscourseArcade::StageScore].each do |scores|
+      scores.where(user_id: source_user.id).update_all(user_id: target_user.id)
+    end
   end
 
-  on(:user_destroyed) { |user| DiscourseArcade::Play.where(user_id: user.id).delete_all }
+  on(:user_destroyed) do |user|
+    DiscourseArcade::Play.where(user_id: user.id).delete_all
+    DiscourseArcade::StageScore.where(user_id: user.id).delete_all
+  end
 end

@@ -25,6 +25,15 @@ export function gameDescription(key) {
   return i18n(`arcade.games.${key}.description`);
 }
 
+// What the stages of a game are called, such as "Islands", and one of them.
+export function stagesName(key) {
+  return i18n(`arcade.games.${key}.stages`);
+}
+
+export function stageName(key, stage) {
+  return `${stage}. ${i18n(`arcade.games.${key}.stage_names.${stage}`)}`;
+}
+
 export function gameControls(key) {
   return i18n(`arcade.games.${key}.controls`);
 }

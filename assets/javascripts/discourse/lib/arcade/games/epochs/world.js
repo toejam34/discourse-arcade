@@ -3,8 +3,9 @@
 //
 // Men, minerals and designs depend on each other: idle men breed, researchers
 // design things, and an army needs both a design and minerals before it carries
-// weapons. A few minerals lie on the surface. Mines have to be built, and so do
-// the factories and laboratories that later weapons need.
+// weapons. Nobody has any weapons at first: until the first design, soldiers
+// throw pebbles. A few minerals lie on the surface. Mines have to be built, and
+// so do the factories and laboratories that later weapons need.
 export const PLAYER = 0;
 export const JOBS = ["research", "mine", "make", "build", "army"];
 export const DESIGNS = ["weapon", "defence", "shield"];
@@ -14,13 +15,13 @@ export const LAST_EPOCH = 9;
 export const ISLANDS_PER_EPOCH = 3;
 export const LAST_ISLAND = LAST_EPOCH * ISLANDS_PER_EPOCH + 1;
 // How many epochs a tribe can move ahead on one island.
-const EPOCHS_AHEAD = 3;
+export const EPOCHS_AHEAD = 3;
 
 // The epoch from which each building can be put up, and how much work it is.
 export const BUILDINGS = {
   mine: { from: 3, work: 70 },
   factory: { from: 4, work: 90 },
-  lab: { from: 6, work: 90 },
+  lab: { from: 5, work: 90 },
 };
 // These weapons are too big to make by hand.
 const FACTORY_WEAPONS = 4;
@@ -90,16 +91,55 @@ function nothingBuilt() {
   return { mine: 0, factory: 0, lab: 0 };
 }
 
-// How strong one man is with the weapons of an epoch. -1 means bare hands.
+// How strong one man is with the weapons of an epoch.
 export function might(level) {
   return EPOCH_POWER ** level;
 }
 
-export function levelOf(strength) {
-  return Math.max(
-    -1,
-    Math.round(Math.log(Math.max(strength, 0.01)) / Math.log(EPOCH_POWER))
+// Every soldier carries a weapon of one epoch, or none. An army's arms are how
+// many men carry which: { 0: 5, 2: 3 } is five rocks and three pikes. This
+// lists them as [epoch, men], from the latest weapon to the oldest.
+export function listArms(arms) {
+  return Object.entries(arms)
+    .map(([level, men]) => [Number(level), men])
+    .sort(([a], [b]) => b - a);
+}
+
+export function armedMen(arms) {
+  return listArms(arms).reduce((sum, [, men]) => sum + men, 0);
+}
+
+function addArms(arms, others) {
+  const sum = { ...arms };
+  listArms(others).forEach(([level, men]) => {
+    sum[level] = (sum[level] ?? 0) + men;
+  });
+  return sum;
+}
+
+function shareOfArms(arms, share) {
+  return Object.fromEntries(
+    listArms(arms)
+      .map(([level, men]) => [level, men * share])
+      .filter(([, men]) => men > 0.001)
   );
+}
+
+// Takes away the weapons of so many men, the oldest ones first.
+function withoutOldest(arms, count) {
+  const rest = { ...arms };
+  let left = count;
+  listArms(arms)
+    .reverse()
+    .forEach(([level, men]) => {
+      const taken = Math.min(men, left);
+      left -= taken;
+      rest[level] = men - taken;
+      if (rest[level] <= 0.001) {
+        delete rest[level];
+      }
+    });
+  return rest;
 }
 
 export default class World {
@@ -115,6 +155,7 @@ export default class World {
 
     const rivals = Math.min(1 + Math.floor((island + 1) / 4), 3);
     const epoch = epochOf(island);
+    this.startEpoch = epoch;
     this.lastEpoch = Math.min(epoch + EPOCHS_AHEAD, LAST_EPOCH);
     const others = LEADERS.map((_, id) => id).filter((id) => id !== leader);
     this.players = Array.from({ length: rivals + 1 }, (_, id) => ({
@@ -124,11 +165,14 @@ export default class World {
           ? leader
           : others.splice(Math.floor(this.random() * others.length), 1)[0],
       epoch,
-      startEpoch: epoch,
-      // The latest epoch for which each kind of thing was designed.
-      weapon: epoch - 1,
-      defence: epoch - 1,
-      shield: epoch - 1,
+      // The epochs whose weapon was designed on this island, and the latest
+      // epoch for which the other things were. Everyone starts with nothing.
+      weapons: [],
+      get weapon() {
+        return this.weapons.at(-1) ?? -1;
+      },
+      defence: -1,
+      shield: -1,
       project: "weapon",
       progress: { weapon: 0, defence: 0, shield: 0 },
       minerals: START_MINERALS + epoch * 5,
@@ -189,8 +233,8 @@ export default class World {
       army: 0,
       // How far each building is finished, from 0 to 1.
       built: nothingBuilt(),
-      // The strength of all the soldiers together.
-      power: 0,
+      // Which weapons the soldiers carry.
+      arms: {},
       tower: 0,
       deposit: Math.round(250 + this.random() * 300),
       sieges: [],
@@ -247,19 +291,35 @@ export default class World {
     return idle + research + mine + make + build;
   }
 
+  // How strong one man is with a weapon, or a design, of an epoch. Without any
+  // he is a little weaker than with the first ones of this island.
+  mightOf(level) {
+    return might(Math.max(level, this.startEpoch - 1));
+  }
+
+  // The strength of an army: so many men, some of them with weapons.
+  strength(men, arms) {
+    return listArms(arms).reduce(
+      (sum, [level, armed]) =>
+        sum + armed * (this.mightOf(level) - this.mightOf(-1)),
+      men * this.mightOf(-1)
+    );
+  }
+
   // Defenders use whichever is better: the weapons that they were given or
   // the ones that were designed to defend the tower.
-  guard({ owner, army, power }) {
-    const own = army > 0 ? power / army : 0;
-    return Math.max(own, might(this.players[owner].defence));
+  guard({ owner, army, arms }) {
+    const own = army > 0 ? this.strength(army, arms) / army : 0;
+    return Math.max(own, this.mightOf(this.players[owner].defence));
   }
 
   maxTower({ owner }) {
-    return 45 + 10 * ((this.players[owner]?.shield ?? -1) + 1);
+    const shield = this.players[owner]?.shield ?? -1;
+    return 45 + 10 * (Math.max(shield, this.startEpoch - 1) + 1);
   }
 
   designCost(player) {
-    return DESIGN_COST * 1.3 ** (player.epoch - player.startEpoch);
+    return DESIGN_COST * 1.3 ** (player.epoch - this.startEpoch);
   }
 
   hasDesigned(player, kind) {
@@ -289,22 +349,30 @@ export default class World {
     return epoch < BUILDINGS.lab.from || this.has(sector, "lab");
   }
 
-  // The latest weapon that this land can give its army.
+  // The latest weapon that this land can give its army, or -1 for none.
   weaponIn(sector) {
-    const { weapon } = this.players[sector.owner];
-    return this.has(sector, "factory")
-      ? weapon
-      : Math.min(weapon, FACTORY_WEAPONS - 1);
+    const { weapons } = this.players[sector.owner];
+    return (
+      weapons.findLast(
+        (level) => level < FACTORY_WEAPONS || this.has(sector, "factory")
+      ) ?? -1
+    );
   }
 
   distance(a, b) {
     return Math.abs(a.column - b.column) + Math.abs(a.row - b.row);
   }
 
-  // How far the army of this land can go.
-  reach({ army, power }) {
-    const level = army >= 1 ? levelOf(power / army) : -1;
-    return level >= BIPLANES ? REACH[Math.min(level, LAST_EPOCH)] : 1;
+  // How far the army of this land can go. Aircraft take everyone along if at
+  // least half of the men have them.
+  reach({ army, arms }) {
+    let flying = 0;
+    const [level] =
+      listArms(arms).find(([epoch, men]) => {
+        flying += epoch >= BIPLANES ? men : 0;
+        return flying > 0 && flying >= army / 2;
+      }) ?? [];
+    return REACH[level] ?? 1;
   }
 
   areAllies(a, b) {
@@ -323,7 +391,7 @@ export default class World {
 
   canLaunch(player) {
     return (
-      player.weapon >= NUCLEAR &&
+      player.weapons.includes(NUCLEAR) &&
       player.minerals >= NUKE_COST &&
       this.time >= player.nukeFrom &&
       this.owned(player.id).some((sector) => this.has(sector, "factory"))
@@ -370,12 +438,10 @@ export default class World {
       count > 0
         ? Math.min(count, Math.floor(sector.idle))
         : -Math.min(-count, sector[job]);
-    if (job === "army") {
-      // Recruits come with bare hands; whoever leaves hands in his weapon.
-      sector.power +=
-        moved > 0
-          ? moved * might(-1)
-          : (moved * sector.power) / Math.max(sector.army, 0.01);
+    if (job === "army" && moved < 0) {
+      // Those without a weapon leave first, then those with the oldest ones.
+      const unarmed = sector.army - armedMen(sector.arms);
+      sector.arms = withoutOldest(sector.arms, Math.max(-moved - unarmed, 0));
     }
     sector.idle -= moved;
     sector[job] += moved;
@@ -397,14 +463,14 @@ export default class World {
     this.marches.push({
       owner: sector.owner,
       men: sector.army,
-      power: sector.power,
+      arms: sector.arms,
       flying: !sector.neighbours.includes(target),
       from: sector,
       to: target,
       progress: 0,
     });
     sector.army = 0;
-    sector.power = 0;
+    sector.arms = {};
     return true;
   }
 
@@ -452,11 +518,11 @@ export default class World {
     return true;
   }
 
-  goHome({ owner, men, power }) {
+  goHome({ owner, men, arms }) {
     const [home] = this.owned(owner);
     if (home) {
       home.army += men;
-      home.power += power;
+      home.arms = addArms(home.arms, arms);
     }
   }
 
@@ -530,25 +596,38 @@ export default class World {
     }
   }
 
-  // Minerals turn into weapons of the latest design. Men make the simple ones
-  // themselves, and a factory makes the others.
+  // Minerals turn into weapons of the latest design, for one man after another.
+  // Men make the simple ones themselves, and a factory makes the others.
   arm(sector, player, dt) {
     const level = this.weaponIn(sector);
-    const missing = sector.army * might(level) - sector.power;
-    if (missing <= 0.001 || sector.army < 0.5) {
+    if (level < 0) {
       return;
     }
-    const price = (1 + Math.max(level, 0) * 0.35) / might(level);
+    const upToDate = listArms(sector.arms)
+      .filter(([epoch]) => epoch >= level)
+      .reduce((sum, [, men]) => sum + men, 0);
+    const missing = sector.army - upToDate;
+    if (missing <= 0.001) {
+      return;
+    }
+    const price = 1 + level * 0.35;
     const speed =
       level < FACTORY_WEAPONS
         ? sector.army * 0.3 + 1
         : sector.make * FACTORY_RATE * player.pace;
     const made = Math.min(
       missing,
-      speed * might(level) * dt,
+      speed * dt,
       Math.max(player.minerals - player.reserve, 0) / price
     );
-    sector.power += made;
+    if (made <= 0) {
+      return;
+    }
+    const unarmed = sector.army - armedMen(sector.arms);
+    sector.arms = addArms(
+      withoutOldest(sector.arms, Math.max(made - unarmed, 0)),
+      { [level]: made }
+    );
     player.minerals -= made * price;
   }
 
@@ -558,7 +637,11 @@ export default class World {
       !this.hasDesigned(player, project) &&
       player.progress[project] >= this.designCost(player)
     ) {
-      player[project] = epoch;
+      if (project === "weapon") {
+        player.weapons.push(epoch);
+      } else {
+        player[project] = epoch;
+      }
       this.finishDesign(player, project);
     }
 
@@ -656,7 +739,7 @@ export default class World {
       make: 0,
       build: 0,
       army: 0,
-      power: 0,
+      arms: {},
       tower: 0,
       built: nothingBuilt(),
     });
@@ -664,14 +747,14 @@ export default class World {
   }
 
   arrive(march) {
-    const { owner, men, power, to } = march;
+    const { owner, men, arms, to } = march;
     if (to.owner === owner) {
       to.army += men;
-      to.power += power;
+      to.arms = addArms(to.arms, arms);
     } else if (this.areAllies(owner, to.owner)) {
       this.goHome(march);
     } else if (to.owner === null) {
-      this.take(to, owner, men, power);
+      this.take(to, owner, men, arms);
       if (owner === PLAYER) {
         this.points += POINTS.settle;
         this.onEvent("settled");
@@ -680,9 +763,9 @@ export default class World {
       const siege = to.sieges.find((other) => other.owner === owner);
       if (siege) {
         siege.men += men;
-        siege.power += power;
+        siege.arms = addArms(siege.arms, arms);
       } else {
-        to.sieges.push({ owner, men, power });
+        to.sieges.push({ owner, men, arms });
       }
       if (to.owner === PLAYER) {
         this.onEvent("attacked");
@@ -690,19 +773,20 @@ export default class World {
     }
   }
 
-  // The newcomers keep their weapons if they are put in the army again.
-  take(sector, owner, men, power) {
-    const armed = power / men > might(-1) * 1.1 && sector.owner !== null;
+  // Settlers move into their new tower. Conquerors with weapons stand guard.
+  take(sector, owner, men, arms) {
+    const kept = sector.owner === null ? {} : arms;
+    const army = Math.min(armedMen(kept), men);
     Object.assign(sector, {
       owner,
-      idle: armed ? 0 : men,
+      idle: men - army,
       research: 0,
       mine: 0,
       make: 0,
       build: 0,
       built: nothingBuilt(),
-      army: armed ? men : 0,
-      power: armed ? power : 0,
+      army,
+      arms: kept,
       tower: 8,
     });
   }
@@ -712,22 +796,27 @@ export default class World {
       if (siege.owner === sector.owner) {
         // The besiegers' side already took this sector: join them.
         sector.army += siege.men;
-        sector.power += siege.power;
+        sector.arms = addArms(sector.arms, siege.arms);
         siege.men = 0;
         continue;
       }
 
       const defender = sector.owner;
-      const skill = siege.power / siege.men;
+      const power = this.strength(siege.men, siege.arms);
+      const skill = power / siege.men;
       const fury = 1 + Math.max(this.time - LONG_WAR, 0) / LONG_WAR_DOUBLES;
-      const attack = siege.power * HIT * fury * dt;
+      const attack = power * HIT * fury * dt;
       const defence = (this.resistance(sector) * dt) / skill;
 
       const towerBefore = sector.tower / this.maxTower(sector);
-      const killedDefenders = this.hurt(sector, attack);
+      const killedDefenders = this.hurt(
+        sector,
+        attack,
+        armedMen(siege.arms) / siege.men
+      );
       const killedAttackers = Math.min(siege.men, defence);
+      siege.arms = shareOfArms(siege.arms, 1 - killedAttackers / siege.men);
       siege.men -= killedAttackers;
-      siege.power -= killedAttackers * skill;
 
       if (siege.owner === PLAYER) {
         this.points += killedDefenders * POINTS.kill;
@@ -745,7 +834,7 @@ export default class World {
       }
 
       if (siege.men > 0.5 && this.men(sector) < 0.5) {
-        this.take(sector, siege.owner, siege.men, siege.power);
+        this.take(sector, siege.owner, siege.men, siege.arms);
         siege.men = 0;
         if (siege.owner === PLAYER) {
           this.points += POINTS.capture;
@@ -763,26 +852,31 @@ export default class World {
     const { defence } = this.players[sector.owner];
     return (
       sector.army * this.guard(sector) * HIT +
-      this.workers(sector) * CIVILIAN_HIT * might(defence - 1) +
-      sector.tower * TOWER_HIT * might(defence)
+      (this.workers(sector) * CIVILIAN_HIT * this.mightOf(defence)) /
+        EPOCH_POWER +
+      sector.tower * TOWER_HIT * this.mightOf(defence)
     );
   }
 
-  // The tower takes half of the damage while it stands. Soldiers fall before
-  // workers. Returns how many men were lost.
-  hurt(sector, damage) {
+  // The tower takes half of the damage while it stands, but pebbles don't hurt
+  // it: armed is the share of the attackers with real weapons. Soldiers fall
+  // before workers. Returns how many men were lost.
+  hurt(sector, damage, armed) {
     const { defence, shield } = this.players[sector.owner];
-    const onTower = Math.min(sector.tower, damage / 2 / might(shield));
+    const wall = this.mightOf(shield);
+    const onTower = Math.min(sector.tower, (damage * armed) / 2 / wall);
     sector.tower -= onTower;
 
-    let left = damage - onTower * might(shield);
+    let left = damage - onTower * wall;
     let killed = 0;
     ["army", "idle", "build", "make", "mine", "research"].forEach((job) => {
       const toughness =
-        job === "army" ? this.guard(sector) : might(defence - 1);
+        job === "army"
+          ? this.guard(sector)
+          : this.mightOf(defence) / EPOCH_POWER;
       const lost = Math.min(sector[job], left / toughness);
       if (job === "army" && lost > 0) {
-        sector.power -= (sector.power * lost) / sector.army;
+        sector.arms = shareOfArms(sector.arms, 1 - lost / sector.army);
       }
       sector[job] -= lost;
       left -= lost * toughness;
@@ -887,7 +981,7 @@ export default class World {
       .sort((a, b) => this.resistance(a) - this.resistance(b));
 
     if (enemies.length) {
-      const force = sector.power * HIT;
+      const force = this.strength(sector.army, sector.arms) * HIT;
       const boldness = 1.6 - Math.min(this.time / 300, 1.1);
       if (sector.army >= 12 && force > this.resistance(enemies[0]) * boldness) {
         this.send(sector, enemies[0]);
@@ -909,7 +1003,8 @@ export default class World {
           this.players[sector.owner].defence < NUCLEAR
       )
       .sort((a, b) => this.men(b) - this.men(a));
-    const ready = rival.weapon >= NUCLEAR && this.time >= rival.nukeFrom;
+    const ready =
+      rival.weapons.includes(NUCLEAR) && this.time >= rival.nukeFrom;
     rival.reserve = ready && target ? NUKE_COST : 0;
     const [home] = this.owned(rival.id);
     if (target && home && this.canLaunch(rival)) {

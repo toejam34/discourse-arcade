@@ -1,19 +1,22 @@
 # frozen_string_literal: true
 
 module DiscourseArcade
-  # The best score of each member for one game, over one period.
+  # The best score of each member for one game, or for one stage of it, over one
+  # period.
   class Scoreboard
     PERIODS = %w[all month week].freeze
     LIMIT = 20
 
     Entry = Data.define(:position, :play_id, :score, :finished_at, :user)
 
-    attr_reader :game, :period
+    attr_reader :game, :period, :stage
 
-    def initialize(game, period: "all")
+    def initialize(game, period: "all", stage: nil)
       raise ArgumentError, "unknown period" if PERIODS.exclude?(period)
+      raise ArgumentError, "unknown stage" if stage && !game.stage?(stage)
       @game = game
       @period = period
+      @stage = stage
     end
 
     def top(limit = LIMIT)
@@ -42,7 +45,7 @@ module DiscourseArcade
     end
 
     def sql_params
-      { game_key: game.key, since: since, now: Time.zone.now }
+      { game_key: game.key, stage: stage, since: since, now: Time.zone.now }
     end
 
     # Whoever reached a score first ranks above others who only equal it.
@@ -50,12 +53,13 @@ module DiscourseArcade
       <<~SQL
         WITH best AS (
           SELECT DISTINCT ON (plays.user_id)
-            plays.id AS play_id, plays.user_id, plays.score, plays.finished_at
-          FROM arcade_plays plays
+            plays.#{stage ? "play_id" : "id"} AS play_id, plays.user_id, plays.score, plays.finished_at
+          FROM #{stage ? StageScore.table_name : Play.table_name} plays
           JOIN users ON users.id = plays.user_id
           WHERE plays.game_key = :game_key
             AND plays.finished_at IS NOT NULL
             AND plays.score > 0
+            #{"AND plays.stage = :stage" if stage}
             #{"AND plays.finished_at >= :since" if since}
             AND users.active
             AND (users.suspended_till IS NULL OR users.suspended_till <= :now)

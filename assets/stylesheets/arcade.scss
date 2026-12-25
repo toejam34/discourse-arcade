@@ -262,10 +262,47 @@
     opacity: 0.6;
   }
 
+  &__views,
   &__periods {
     display: flex;
     gap: 0.35em;
     margin-bottom: 0.75em;
+  }
+
+  &__stage-name {
+    margin: 0 0 0.5em;
+    font-size: var(--font-up-1);
+  }
+
+  &__stages {
+    max-height: 32em;
+    margin: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  &__stage.btn {
+    display: flex;
+    gap: 0.5em;
+    width: 100%;
+    padding: 0.4em 0.5em;
+    color: var(--primary);
+    text-align: left;
+  }
+
+  &__stage-title {
+    flex: 1;
+  }
+
+  &__stage-champion {
+    overflow: hidden;
+    max-width: 8em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &.--nobody {
+      color: var(--primary-medium);
+    }
   }
 
   &__rows {
