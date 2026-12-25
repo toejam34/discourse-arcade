@@ -17,9 +17,9 @@ module DiscourseArcade
       end
 
     ALL = [
-      Game.new(key: "turbo-rocks", points_per_second: 250, burst_points: 2_000),
-      Game.new(key: "turbo-defence", points_per_second: 1_000, burst_points: 5_000),
-      Game.new(key: "turbo-epochs", points_per_second: 500, burst_points: 10_000),
+      Game.new(key: "rocks", points_per_second: 250, burst_points: 2_000),
+      Game.new(key: "defence", points_per_second: 1_000, burst_points: 5_000),
+      Game.new(key: "epochs", points_per_second: 500, burst_points: 10_000),
     ].freeze
 
     def self.all

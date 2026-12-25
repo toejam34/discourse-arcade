@@ -10,7 +10,7 @@ describe "Arcade" do
     Group.refresh_automatic_groups!
     DiscourseArcade::Play.create!(
       user: rival,
-      game_key: "turbo-rocks",
+      game_key: "rocks",
       score: 1_230,
       started_at: 1.hour.ago,
       finished_at: 50.minutes.ago,
@@ -18,7 +18,7 @@ describe "Arcade" do
   end
 
   it "asks signed-out visitors to log in" do
-    visit("/arcade/turbo-rocks")
+    visit("/arcade/rocks")
     expect(page).to have_css("#login-account-name")
     expect(page).to have_no_css(".arcade-player")
   end
@@ -29,7 +29,7 @@ describe "Arcade" do
     find(".sidebar-section-link[data-link-name='arcade']").click
     expect(page).to have_css(".arcade-card__champion", text: rival.username)
 
-    find(".arcade-card[data-game='turbo-rocks']").click
+    find(".arcade-card[data-game='rocks']").click
     expect(page).to have_css(".arcade-scoreboard__row", text: "1,230")
 
     find(".arcade-player__play").click
@@ -50,9 +50,9 @@ describe "Arcade" do
     expect(DiscourseArcade::Play.finished.where(user: user).count).to eq(1)
   end
 
-  it "plays Turbo Defence with the mouse, and turns off the music" do
+  it "plays Defence with the mouse, and turns off the music" do
     sign_in(user)
-    visit("/arcade/turbo-defence")
+    visit("/arcade/defence")
     find(".arcade-player__play").click
     expect(page).to have_css(".arcade-player[data-phase='playing']")
 
@@ -66,19 +66,19 @@ describe "Arcade" do
     expect(page).to have_css(".arcade-player[data-phase='playing']")
   end
 
-  it "starts Turbo Epochs with all of its recordings" do
+  it "starts Epochs with all of its recordings" do
     sign_in(user)
-    visit("/arcade/turbo-epochs")
+    visit("/arcade/epochs")
     find(".arcade-player__play").click
     expect(page).to have_css(".arcade-player[data-phase='playing']")
     expect(page).to have_css(".arcade-player__music .d-icon-music")
 
-    files = Dir.children(File.expand_path("../../public/audio/turbo-epochs", __dir__))
-    expect(files.size).to eq(25)
+    files = Dir.children(File.expand_path("../../public/audio/epochs", __dir__))
+    expect(files.size).to eq(28)
     files.each do |file|
       get_status = <<~JS
         const done = arguments[arguments.length - 1];
-        fetch("/plugins/discourse-arcade/audio/turbo-epochs/#{file}").then((r) => done(r.status));
+        fetch("/plugins/discourse-arcade/audio/epochs/#{file}").then((r) => done(r.status));
       JS
       expect(page.evaluate_async_script(get_status)).to eq(200)
     end
@@ -86,7 +86,7 @@ describe "Arcade" do
 
   it "lets staff remove a member's scores" do
     sign_in(admin)
-    visit("/arcade/turbo-rocks")
+    visit("/arcade/rocks")
     find(".arcade-scoreboard__remove").click
     find(".dialog-footer .btn-danger").click
     expect(page).to have_css(".arcade-scoreboard__empty")

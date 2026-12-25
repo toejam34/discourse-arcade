@@ -3,19 +3,19 @@
 An arcade of browser games for a Discourse forum. Only signed-in members can
 play, and every game has a scoreboard for all time, this month and this week.
 
-The first game is **Turbo Rocks**: fly through a field of rocks, blast them
+The first game is **Rocks**: fly through a field of rocks, blast them
 into smaller ones, and watch out for saucers. It works with a keyboard or on a
 touch screen. It has a drum and bass soundtrack in the style of the early
 nineties.
 
-The second is **Turbo Defence**: missiles fall on six cities, and you blow them
+The second is **Defence**: missiles fall on six cities, and you blow them
 up before they land. Click or tap to fire. It has its own soundtrack, which
 players can turn off separately from the other sounds.
 
-The third is **Turbo Epochs**, a strategy game in the style of the early 90s:
-pick one of four leaders, mine minerals, design weapons and defences, and fight
-your way through ten epochs, from rocks to flying saucers, one island after
-another. You watch each land up close, where the people, buildings and weapons
+The third is **Epochs**, a strategy game in the style of the early 90s:
+pick one of four leaders, design weapons and defences, build mines and factories,
+and fight your way through ten epochs, from rocks to flying saucers, on 28
+islands. You look down on each land, where the people, buildings and weapons
 change with every epoch. Big moments are announced aloud, in browsers that can
 play sound.
 
@@ -97,23 +97,23 @@ export default class MyGame {
 
 For music, set `static music` to a song. Songs are written as text in
 `lib/arcade/songs` and played on synthesised instruments. A song can also be a
-recording: see `songs/turbo-rocks.js`. Only use tunes you wrote or have the
+recording: see `songs/rocks.js`. Only use tunes you wrote or have the
 rights to.
 
-The Turbo Rocks soundtrack is an original piece. Its drums are real recordings
+The Rocks soundtrack is an original piece. Its drums are real recordings
 from [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums),
 which are in the public domain (CC0). Everything else in it is synthesised.
 
-The voice clips for Turbo Epochs are in `public/audio/turbo-epochs`, one for
+The voice clips for Epochs are in `public/audio/epochs`, one for
 each message. They were made with the
 [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) text-to-speech model and
 given a slightly low-quality sound to suit the period. To use a real voice,
 record the same lines and save them as MP3 files under the same names.
 
-The pictures for Turbo Epochs are in `public/images/turbo-epochs`. They are
+The pictures for Epochs are in `public/images/epochs`. They are
 original 3D models, made and rendered with Blender. A `-tint` picture marks the
 parts of its namesake that take the colour of a tribe. The rules of the game
-are in `lib/arcade/games/turbo-epochs/world.js`, apart from everything that
+are in `lib/arcade/games/epochs/world.js`, apart from everything that
 draws.
 
 For a picture in the arcade, add an image to `public/images` and a

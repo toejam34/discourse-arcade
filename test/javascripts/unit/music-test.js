@@ -1,7 +1,7 @@
 import { module, test } from "qunit";
-import TurboDefence from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/turbo-defence";
-import TurboEpochs from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/turbo-epochs";
-import TurboRocks from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/turbo-rocks";
+import Defence from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/defence";
+import Epochs from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/epochs";
+import Rocks from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/rocks";
 import Music, {
   frequency,
   parseNotes,
@@ -44,13 +44,13 @@ module("Discourse Arcade | Unit | music", function () {
     assert.true(stopped.every((sample) => sample === 0));
   });
 
-  test("the Turbo Rocks loop is 80 bars long", function (assert) {
-    const { loopStart, loopEnd } = TurboRocks.music;
+  test("the Rocks loop is 80 bars long", function (assert) {
+    const { loopStart, loopEnd } = Rocks.music;
     assert.true(Math.abs(loopEnd - loopStart - 114.2857) < 0.001);
   });
 
   test("every bar of the soundtracks is complete and valid", function (assert) {
-    [TurboDefence, TurboEpochs]
+    [Defence, Epochs]
       .flatMap((game) => game.music.bars)
       .forEach(({ drums, ...voices }) => {
         Object.values(drums).forEach((bar) =>
@@ -63,7 +63,7 @@ module("Discourse Arcade | Unit | music", function () {
   });
 
   test("the soundtracks are audible and do not distort", async function (assert) {
-    for (const { music: song } of [TurboDefence, TurboEpochs]) {
+    for (const { music: song } of [Defence, Epochs]) {
       const seconds = 40;
       const context = new OfflineAudioContext(1, 22050 * seconds, 22050);
       const music = new Music(context, song);

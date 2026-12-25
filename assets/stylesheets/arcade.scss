@@ -50,21 +50,21 @@
     color: #dfe5ee;
     font-size: 3em;
 
-    &.--turbo-rocks {
-      background-image: url("/plugins/discourse-arcade/images/turbo-rocks.svg");
+    &.--rocks {
+      background-image: url("/plugins/discourse-arcade/images/rocks.svg");
     }
 
-    &.--turbo-defence {
-      background-image: url("/plugins/discourse-arcade/images/turbo-defence.svg");
+    &.--defence {
+      background-image: url("/plugins/discourse-arcade/images/defence.svg");
     }
 
-    &.--turbo-epochs {
-      background-image: url("/plugins/discourse-arcade/images/turbo-epochs.webp");
+    &.--epochs {
+      background-image: url("/plugins/discourse-arcade/images/epochs.webp");
     }
 
-    &.--turbo-rocks,
-    &.--turbo-defence,
-    &.--turbo-epochs {
+    &.--rocks,
+    &.--defence,
+    &.--epochs {
       .d-icon {
         display: none;
       }

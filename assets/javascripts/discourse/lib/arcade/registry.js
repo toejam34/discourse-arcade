@@ -3,9 +3,9 @@ import { i18n } from "discourse-i18n";
 // One line per game, with the same key as in lib/discourse_arcade/games.rb.
 // Each game is a separate file that is only downloaded when someone opens it.
 const LOADERS = {
-  "turbo-rocks": () => import("./games/turbo-rocks.js"),
-  "turbo-defence": () => import("./games/turbo-defence.js"),
-  "turbo-epochs": () => import("./games/turbo-epochs.js"),
+  rocks: () => import("./games/rocks.js"),
+  defence: () => import("./games/defence.js"),
+  epochs: () => import("./games/epochs.js"),
 };
 
 export async function loadGame(key) {
