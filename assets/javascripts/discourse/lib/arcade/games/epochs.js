@@ -534,12 +534,11 @@ export default class Epochs {
   finishIsland() {
     const { island } = this.world;
     this.bonus = this.world.islandBonus();
-    this.earned = this.score + this.bonus;
-    this.stagesWon.push({
-      stage: island,
-      score: this.world.points + this.bonus,
-    });
+    // Fights are worth fractions of points, and scores are whole numbers.
+    const score = Math.floor(this.world.points) + this.bonus;
+    this.earned += score;
     this.world.points = 0;
+    this.stagesWon.push({ stage: island, score, total: this.earned });
     if (island === LAST_ISLAND) {
       this.endingIn = ISLAND_SECONDS;
     } else {

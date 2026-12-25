@@ -14,6 +14,7 @@ describe "Arcade" do
       score: 1_230,
       started_at: 1.hour.ago,
       finished_at: 50.minutes.ago,
+      scored_at: 50.minutes.ago,
     )
   end
 
@@ -47,7 +48,7 @@ describe "Arcade" do
     expect(page).to have_css(".arcade-player[data-phase='over']", wait: 90)
 
     expect(page).to have_css(".arcade-scoreboard__row.--me", text: user.username)
-    expect(DiscourseArcade::Play.finished.where(user: user).count).to eq(1)
+    expect(DiscourseArcade::Play.where.not(finished_at: nil).where(user: user).count).to eq(1)
   end
 
   it "plays Defence with the mouse, and turns off the music" do

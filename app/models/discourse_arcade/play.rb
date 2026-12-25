@@ -2,7 +2,8 @@
 
 module DiscourseArcade
   # One attempt at a game. It is created when the player presses start and gets
-  # its score, once, when the game ends.
+  # its final score, once, when the game ends. In games with stages it already
+  # has a score before that: the total so far, saved with every stage.
   class Play < ActiveRecord::Base
     self.table_name = "arcade_plays"
 
@@ -11,8 +12,8 @@ module DiscourseArcade
 
     belongs_to :user
 
-    scope :finished, -> { where.not(finished_at: nil) }
-    scope :abandoned, -> { where(finished_at: nil).where(started_at: ...MAX_DURATION.ago) }
+    scope :scored, -> { where.not(scored_at: nil) }
+    scope :abandoned, -> { where(scored_at: nil).where(started_at: ...MAX_DURATION.ago) }
 
     def self.start!(user:, game:)
       create!(user: user, game_key: game.key, started_at: Time.zone.now)
@@ -25,15 +26,19 @@ module DiscourseArcade
 
       # The condition on finished_at means two requests cannot both succeed.
       updated =
-        self.class.where(id: id, finished_at: nil).update_all(score: score, finished_at: now)
+        self
+          .class
+          .where(id: id, finished_at: nil)
+          .update_all(score: score, scored_at: now, finished_at: now)
       reload
       updated == 1
     end
 
     # Stages are won one after the other, and each of them once in a game.
-    def finish_stage(stage, score)
+    # The total is what the whole game is worth so far.
+    def finish_stage(stage, score, total)
       now = Time.zone.now
-      return false if finished_at || !believable?(score, now)
+      return false if finished_at || !believable?(score, now) || !believable?(total, now)
       return false if !Games.find(game_key).stage?(stage)
 
       done = StageScore.where(play_id: id)
@@ -53,7 +58,10 @@ module DiscourseArcade
           ],
           unique_by: %i[play_id stage],
         )
-      result.any?
+      return false if result.none?
+
+      self.class.where(id: id, finished_at: nil).update_all(score: total, scored_at: now)
+      true
     end
 
     private

@@ -2,8 +2,8 @@ import { art, drawFrame } from "./art.js";
 import { drawGlow } from "./glow.js";
 import { CELL, LEVELS } from "./levels.js";
 
-// What the player flies past, from the back to the front: stars, two layers of
-// wreckage that drift by more slowly, and the walls.
+// What the player flies past, from the back to the front: stars, two layers
+// that drift by more slowly, and the walls.
 const SPACE = [
   ["#04060d", "#101420"],
   ["#090404", "#200c08"],
@@ -11,8 +11,8 @@ const SPACE = [
   ["#030904", "#0c1c10"],
   ["#05040f", "#150d2c"],
 ];
-const LAMPS = ["255 130 50", "255 100 30", "70 255 200", "255 210 90", "200 70 255"];
-const STARS = Array.from({ length: 90 }, (_, index) => ({
+const LAMPS = ["70 200 255", "255 100 30", "70 255 200", "255 210 90", "200 70 255"];
+const STARS = Array.from({ length: 150 }, (_, index) => ({
   x: (index * 0.6180339) % 1,
   y: (index * 0.7548776) % 1,
   size: index % 9 === 0 ? 2.4 : index % 3 === 0 ? 1.6 : 1,
@@ -79,8 +79,8 @@ export function drawWalls(context, game) {
             CELL / 2 +
             (cell.health ? 0 : askew(column + 3, row)),
           // The free side of a wall, if something may stick out there.
-          openRight: column < 3 && !rows[row][column + 1],
-          openLeft: column > 4 && !rows[row][column - 1],
+          openRight: column < 4 && !rows[row][column + 1],
+          openLeft: column > rows[row].length - 5 && !rows[row][column - 1],
         });
       }
     });

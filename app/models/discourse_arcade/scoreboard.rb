@@ -50,20 +50,22 @@ module DiscourseArcade
 
     # Whoever reached a score first ranks above others who only equal it.
     def ranked_cte
+      time = stage ? "finished_at" : "scored_at"
       <<~SQL
         WITH best AS (
           SELECT DISTINCT ON (plays.user_id)
-            plays.#{stage ? "play_id" : "id"} AS play_id, plays.user_id, plays.score, plays.finished_at
+            plays.#{stage ? "play_id" : "id"} AS play_id, plays.user_id, plays.score,
+            plays.#{time} AS finished_at
           FROM #{stage ? StageScore.table_name : Play.table_name} plays
           JOIN users ON users.id = plays.user_id
           WHERE plays.game_key = :game_key
-            AND plays.finished_at IS NOT NULL
+            AND plays.#{time} IS NOT NULL
             AND plays.score > 0
             #{"AND plays.stage = :stage" if stage}
-            #{"AND plays.finished_at >= :since" if since}
+            #{"AND plays.#{time} >= :since" if since}
             AND users.active
             AND (users.suspended_till IS NULL OR users.suspended_till <= :now)
-          ORDER BY plays.user_id, plays.score DESC, plays.finished_at, plays.id
+          ORDER BY plays.user_id, plays.score DESC, plays.#{time}, plays.id
         ),
         ranked AS (
           SELECT best.*,

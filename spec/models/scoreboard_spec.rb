@@ -17,6 +17,7 @@ describe DiscourseArcade::Scoreboard do
       score: score,
       started_at: at - 1.hour,
       finished_at: at,
+      scored_at: at,
     )
   end
 

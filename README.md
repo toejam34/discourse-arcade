@@ -17,9 +17,9 @@ islands. You look down on each land, where the people, buildings and weapons
 change with every epoch. Big moments are announced aloud, in browsers that can
 play sound.
 
-The fourth is **Breakers**, a scrolling shooter: fly a breakdown truck through
-five places that are overrun by rogue scrapyard machines, bolt on weapons, and
-trade in Dot's garage. Every half of a level ends with a large guardian that
+The fourth is **Breakers**, a scrolling shooter: take a lone starfighter
+through five worlds of an alien empire, fit weapons to it, and trade crystals at
+Ooma's outpost. Every half of a level ends with a large guardian that
 can only be hurt in its weak spots. The ground also rolls back, if you fly to
 the bottom and keep going.
 

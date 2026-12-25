@@ -1,52 +1,54 @@
 import { drawFrame } from "./art.js";
 import { drawGlow } from "./glow.js";
 
-// The large machines at the middle and the end of every level. They are
-// armoured, apart from a glowing core that shows now and then, or once other
-// parts are broken. Positions are relative to the middle of the machine.
-const SIZE = 0.55;
-// The pixels on the sheets for every unit that the machines were modelled in.
+// The large aliens at the middle and the end of every level. They are armoured,
+// apart from an eye that opens now and then, or once other parts are broken.
+// Positions are relative to the middle of the alien.
+const SIZE = 0.72;
+// The pixels on the sheets for every unit that the guardians were modelled in.
 const PIXELS = 16;
 
 const CRANE = 5;
 const KINDS = [
-  // The press: the core shows when the jaws open.
+  // The Maw: its eye shows when the mandibles open.
   {
-    health: 66,
+    health: 76,
     light: "255 90 40",
     core: { x: 0, y: 2.6, radius: 4.4 },
     body: [
-      { x: -12, y: 2, radius: 8 },
-      { x: 12, y: 2, radius: 8 },
-      { x: 0, y: -7, radius: 6 },
+      { x: -13, y: 4, radius: 6 },
+      { x: 13, y: 4, radius: 6 },
+      { x: 0, y: -8, radius: 6 },
+      { x: -9, y: -7, radius: 5 },
+      { x: 9, y: -7, radius: 5 },
     ],
     closed: 3,
     open: 3.4,
     arms: [
-      { x: -18, y: -7, tip: 3 },
-      { x: 18, y: -7, tip: 3 },
+      { x: -18, y: -9, tip: 3 },
+      { x: 18, y: -9, tip: 3 },
     ],
     shots: ["aimed", "fan"],
   },
-  // The furnace: turns, and throws sparks to all sides.
+  // The Urchin: turns, and throws sparks to all sides.
   {
-    health: 120,
+    health: 150,
     light: "255 190 60",
     core: { x: 0, y: 0, radius: 4.6 },
-    body: [{ x: 0, y: 0, radius: 15 }],
+    body: [{ x: 0, y: 0, radius: 14.5 }],
     closed: 3.6,
     open: 3.2,
     arms: [],
     spins: 0.35,
     shots: ["ring", "spiral"],
   },
-  // The pump: four valves have to be broken first.
+  // The Brood: four egg sacs have to be broken first.
   {
-    health: 110,
+    health: 140,
     light: "70 255 190",
     core: { x: 0, y: 0, radius: 5 },
     body: [{ x: 0, y: 0, radius: 9 }],
-    valves: [
+    sacs: [
       { x: -13, y: -6 },
       { x: 13, y: -6 },
       { x: -13, y: 6 },
@@ -55,17 +57,19 @@ const KINDS = [
     arms: [],
     shots: ["jets", "aimed"],
   },
-  // The harvester: charges down the field, and shows its core after that.
+  // The Devourer: charges down the field, and shows its eye after that.
   {
-    health: 150,
+    health: 180,
     light: "190 255 60",
     core: { x: 0, y: -2.4, radius: 4.8 },
     body: [
-      { x: -12, y: -2, radius: 8 },
-      { x: 12, y: -2, radius: 8 },
-      { x: -10, y: 8, radius: 6 },
-      { x: 0, y: 9, radius: 5 },
-      { x: 10, y: 8, radius: 6 },
+      { x: -13, y: 0, radius: 7 },
+      { x: 13, y: 0, radius: 7 },
+      { x: -14, y: 9, radius: 5 },
+      { x: -7, y: 10, radius: 5 },
+      { x: 0, y: 10, radius: 5 },
+      { x: 7, y: 10, radius: 5 },
+      { x: 14, y: 9, radius: 5 },
     ],
     closed: 4.2,
     open: 3.4,
@@ -73,9 +77,9 @@ const KINDS = [
     arms: [],
     shots: ["fan", "aimed"],
   },
-  // The foreman: two long arms, and every way of shooting.
+  // The Overmind: two long arms, and every way of shooting.
   {
-    health: 210,
+    health: 260,
     light: "255 60 210",
     core: { x: 0, y: 0, radius: 5.4 },
     body: [{ x: 0, y: 0, radius: 13 }],
@@ -87,22 +91,26 @@ const KINDS = [
     ],
     shots: ["spiral", "fan", "ring", "aimed"],
   },
-  // The crane, halfway through every level.
+  // The Sentinel, halfway through every level.
   {
-    health: 32,
-    size: 0.72,
-    light: "255 90 40",
+    health: 42,
+    size: 0.86,
+    light: "255 110 40",
     core: { x: 0, y: 0, radius: 4.4 },
-    body: [{ x: 0, y: 0, radius: 9 }],
+    body: [
+      { x: 0, y: 0, radius: 8 },
+      { x: -9, y: 0, radius: 4 },
+      { x: 9, y: 0, radius: 4 },
+    ],
     closed: 2.6,
     open: 3.2,
-    arms: [{ x: 0, y: 0, tip: 1 }],
+    arms: [{ x: 0, y: 5, tip: 1 }],
     shots: ["aimed", "fan"],
   },
 ];
-const VALVE_HEALTH = 16;
-const SEGMENTS = 3;
-// Where a machine catches fire as it gets weaker.
+const SAC_HEALTH = 16;
+const SEGMENTS = 7;
+// Where a guardian catches fire as it gets weaker.
 const FIRES = [
   { x: 6, y: -6 },
   { x: -8, y: 3 },
@@ -111,8 +119,8 @@ const FIRES = [
   { x: 2, y: 8 },
   { x: -10, y: -4 },
 ];
-const SEGMENT = 66;
-const ABOVE = -230;
+const SEGMENT = 38;
+const ABOVE = -320;
 const ENTER_SECONDS = 2.4;
 
 export default class Guardian {
@@ -137,9 +145,9 @@ export default class Guardian {
     this.shootIn = ENTER_SECONDS + 0.6;
     this.shot = 0;
     this.hitFor = 0;
-    this.valves = (this.kind.valves ?? []).map((valve) => ({
-      ...valve,
-      health: VALVE_HEALTH * toughness,
+    this.sacs = (this.kind.sacs ?? []).map((sac) => ({
+      ...sac,
+      health: SAC_HEALTH * toughness,
     }));
     this.arms = this.kind.arms.map((arm, index) => ({
       ...arm,
@@ -150,9 +158,9 @@ export default class Guardian {
 
   // What can be hit now, each with its position and radius.
   get weakSpots() {
-    const spots = this.valves
+    const spots = this.sacs
       .filter(({ health }) => health > 0)
-      .map((valve) => ({ ...this.place(valve), radius: 4.2 * this.unit, valve }));
+      .map((sac) => ({ ...this.place(sac), radius: 4.2 * this.unit, sac }));
     if (this.open) {
       const { core } = this.kind;
       spots.push({ ...this.place(core), radius: core.radius * this.unit });
@@ -167,9 +175,9 @@ export default class Guardian {
         ...this.place(part),
         radius: part.radius * this.unit,
       })),
-      ...this.valves
+      ...this.sacs
         .filter(({ health }) => health > 0)
-        .map((valve) => ({ ...this.place(valve), radius: 4.4 * this.unit })),
+        .map((sac) => ({ ...this.place(sac), radius: 4.4 * this.unit })),
     ];
   }
 
@@ -189,15 +197,15 @@ export default class Guardian {
   }
 
   // Returns true if the hit was the last one.
-  hit(damage, { valve }) {
+  hit(damage, { sac }) {
     this.hitFor = 0.06;
-    if (valve) {
-      this.valves.forEach((other) => {
-        if (other.x === valve.x && other.y === valve.y) {
+    if (sac) {
+      this.sacs.forEach((other) => {
+        if (other.x === sac.x && other.y === sac.y) {
           other.health -= damage;
         }
       });
-      this.open = this.valves.every(({ health }) => health <= 0);
+      this.open = this.sacs.every(({ health }) => health <= 0);
       return false;
     }
     this.health -= damage;
@@ -209,7 +217,7 @@ export default class Guardian {
     this.hitFor -= dt;
     const { charges, spins = 0, closed, open } = this.kind;
     const entering = this.age < ENTER_SECONDS;
-    const homeY = this.halfway ? 165 : 205;
+    const homeY = this.halfway ? 235 : 285;
 
     if (entering) {
       const share = this.age / ENTER_SECONDS;
@@ -222,12 +230,12 @@ export default class Guardian {
         game.sound?.noise({ seconds: 0.3, frequency: 500, volume: 0.14 });
       }
       const time = this.age - ENTER_SECONDS;
-      const reach = this.width / 2 - (this.halfway ? 150 : 215);
+      const reach = this.width / 2 - 275;
       this.x = this.width / 2 + Math.sin(time * 0.55 * game.pace) * reach;
-      let dive = Math.sin(time * 0.9) * 14;
+      let dive = Math.sin(time * 0.9) * 20;
       if (charges && !this.open) {
         const share = 1 - this.phaseFor / closed;
-        dive += Math.sin(Math.min(share * 1.15, 1) * Math.PI) ** 2 * 280;
+        dive += Math.sin(Math.min(share * 1.15, 1) * Math.PI) ** 2 * 0.42 * game.height;
       }
       this.y = homeY + dive;
       this.turn = spins
@@ -270,8 +278,8 @@ export default class Guardian {
     this.shot += 1;
     const rate = {
       aimed: () => {
-        game.shootAt({ ...from, x: from.x - 40 }, 230);
-        game.shootAt({ ...from, x: from.x + 40 }, 230);
+        game.shootAt({ ...from, x: from.x - 50 }, 230);
+        game.shootAt({ ...from, x: from.x + 50 }, 230);
         return 0.95;
       },
       fan: () => {
@@ -297,9 +305,9 @@ export default class Guardian {
         return 0.16;
       },
       jets: () => {
-        this.valves
+        this.sacs
           .filter(({ health }) => health > 0)
-          .forEach((valve) => game.shoot(this.place(valve), Math.PI / 2, 240));
+          .forEach((sac) => game.shoot(this.place(sac), Math.PI / 2, 240));
         if (this.open) {
           [-0.4, 0, 0.4].forEach((offset) =>
             game.shoot(from, Math.PI / 2 + offset, 220)
@@ -326,18 +334,18 @@ export default class Guardian {
       context.globalCompositeOperation = "source-over";
     }
     this.drawLights(context);
-    this.valves
+    this.sacs
       .filter(({ health }) => health <= 0)
-      .forEach((valve) => {
-        const spot = this.place(valve);
-        context.fillStyle = "rgb(10 10 14 / 72%)";
+      .forEach((sac) => {
+        const spot = this.place(sac);
+        context.fillStyle = "rgb(12 6 14 / 78%)";
         context.beginPath();
         context.arc(spot.x, spot.y, 4.3 * this.unit, 0, Math.PI * 2);
         context.fill();
       });
   }
 
-  // The core lights up its surroundings, and a beaten machine burns.
+  // The eye lights up its surroundings, and a beaten guardian burns.
   drawLights(context) {
     const { core, light } = this.kind;
     if (this.open) {
@@ -358,7 +366,7 @@ export default class Guardian {
         alpha: 0.75 + beat * 0.2,
       });
       const column = Math.floor(this.age * 10 + index * 3) % 8;
-      drawFrame(context, "fire", { column, x, y: y + 6, size: 0.26 });
+      drawFrame(context, "fire", { column, x, y: y + 6, size: 0.34 });
     }
   }
 
@@ -370,7 +378,7 @@ export default class Guardian {
         x: (from.x + to.x) / 2,
         y: (from.y + to.y) / 2,
         turn: Math.atan2(to.y - from.y, to.x - from.x) + Math.PI / 2,
-        size: 0.55,
+        size: 0.4,
         shadow,
       });
     }
@@ -381,7 +389,7 @@ export default class Guardian {
         x: end.x,
         y: end.y,
         turn: end.angle - Math.PI / 2,
-        size: 0.6,
+        size: 0.62,
         shadow,
       });
     }

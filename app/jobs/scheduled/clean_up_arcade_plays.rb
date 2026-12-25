@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Jobs
-  # Games that were started but never finished have no score to keep.
+  # Games that were started and left before they had any score to keep.
   class CleanUpArcadePlays < ::Jobs::Scheduled
     every 1.day
 

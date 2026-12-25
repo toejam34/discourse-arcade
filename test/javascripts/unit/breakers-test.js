@@ -1,11 +1,11 @@
 import { module, test } from "qunit";
 import Breakers from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/breakers";
-import { STOCK } from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/breakers/garage";
 import {
   CELL,
   HALFWAY,
   LEVEL_ROWS,
 } from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/breakers/levels";
+import { STOCK } from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/breakers/shop";
 
 const STEP = 1 / 60;
 
@@ -19,7 +19,7 @@ function seededRandom(seed) {
 }
 
 function newGame(seed = 1) {
-  return new Breakers({ width: 640, height: 720, random: seededRandom(seed) });
+  return new Breakers({ width: 960, height: 1200, random: seededRandom(seed) });
 }
 
 function run(game, seconds, { held = [], pressed = [], ...input } = {}) {
@@ -54,10 +54,10 @@ module("Discourse Arcade | Unit | breakers", function () {
     const furthest = game.scroll;
     assert.true(furthest > 500);
 
-    game.ship.y = game.height - 34;
+    game.ship.y = game.height - 46;
     run(game, 10, { held: ["down"] });
     assert.true(game.scroll < furthest);
-    assert.true(game.scroll >= furthest - 245);
+    assert.true(game.scroll >= furthest - 405);
     assert.strictEqual(game.ships, 3);
   });
 
@@ -71,11 +71,11 @@ module("Discourse Arcade | Unit | breakers", function () {
     assert.strictEqual(game.cellAt(game.ship.x, game.ship.y).cell, null);
   });
 
-  test("wrecks leave bolts, which raise the multiplier until a hit", function (assert) {
+  test("wrecks leave crystals, which raise the multiplier until a hit", function (assert) {
     const game = emptyGame();
     game.dropCoins({ x: game.ship.x, y: game.ship.y - 30 }, 14);
     run(game, 2);
-    assert.strictEqual(game.bolts, 140);
+    assert.strictEqual(game.crystals, 140);
     assert.strictEqual(game.times, 2);
 
     game.enemyShots.push({ x: game.ship.x, y: game.ship.y, dx: 0, dy: 0 });
@@ -102,29 +102,31 @@ module("Discourse Arcade | Unit | breakers", function () {
     shootFor(2);
     assert.strictEqual(guardian.health, guardian.most);
     guardian.open = true;
-    shootFor(12);
+    shootFor(16);
     assert.strictEqual(game.guardian, null);
     run(game, 3);
-    assert.true(!!game.garage, "the garage opens");
+    assert.true(!!game.shop, "the shop opens");
   });
 
-  test("the garage sells, buys back and refuses", function (assert) {
+  test("the shop sells, buys back and refuses", function (assert) {
     const game = emptyGame();
-    game.bolts = 400;
-    game.openGarage();
+    game.crystals = 400;
+    game.openShop();
     const side = STOCK.findIndex(({ key }) => key === "side");
     const twin = STOCK.findIndex(({ key }) => key === "twin");
 
     game.deal(twin);
     assert.strictEqual(game.fitted.twin, undefined);
     game.deal(side);
-    assert.deepEqual([game.fitted.side, game.bolts], [1, 50]);
+    assert.deepEqual([game.fitted.side, game.crystals], [1, 50]);
     game.deal(side);
-    assert.deepEqual([game.fitted.side, game.bolts], [0, 225]);
+    assert.deepEqual([game.fitted.side, game.crystals], [0, 225]);
 
     const { x, y } = game.exit;
-    run(game, STEP, { taps: [{ x: x + 5, y: y + 5 }] });
-    assert.strictEqual(game.garage, null);
+    run(game, STEP, {
+      taps: [{ x: (x + 5) * game.zoom, y: (y + 5) * game.zoom }],
+    });
+    assert.strictEqual(game.shop, null);
   });
 
   test("the score of a level is reported once it is cleared", function (assert) {
@@ -132,9 +134,11 @@ module("Discourse Arcade | Unit | breakers", function () {
     game.guardiansDone = 1;
     goToGuardian(game, LEVEL_ROWS);
     game.beatGuardian();
-    assert.deepEqual(game.stagesWon, [{ stage: 1, score: game.score }]);
+    assert.deepEqual(game.stagesWon, [
+      { stage: 1, score: game.score, total: game.score },
+    ]);
     run(game, 4);
-    game.leaveGarage();
+    game.leaveShop();
     assert.strictEqual(game.level, 1);
   });
 

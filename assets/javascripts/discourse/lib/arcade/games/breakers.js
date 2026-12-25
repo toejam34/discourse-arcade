@@ -2,7 +2,6 @@ import { i18n } from "discourse-i18n";
 import { recordedSong } from "../songs/recorded.js";
 import { art, drawFrame, preload } from "./breakers/art.js";
 import { drawFoe, spawn, stepFoe } from "./breakers/foes.js";
-import { isFull, priceOf, resaleOf, STOCK } from "./breakers/garage.js";
 import { drawGlow, drawWave } from "./breakers/glow.js";
 import Guardian from "./breakers/guardians.js";
 import {
@@ -13,19 +12,23 @@ import {
   makeLevel,
 } from "./breakers/levels.js";
 import { drawSpace, drawWalls } from "./breakers/scenery.js";
+import { isFull, priceOf, resaleOf, STOCK } from "./breakers/shop.js";
 
-// Breakers: fly a breakdown truck through five places that are overrun by
-// rogue scrapyard machines. Wrecks leave bolts behind, to spend in the garage.
-const SCROLL = 62;
-const BACKWARDS = 90;
+// Breakers: break through the fleet of an alien empire in a lone starfighter,
+// across five of its worlds. Wrecks leave crystals behind, to spend in the shop.
+const SCROLL = 82;
+const BACKWARDS = 120;
 // How far back the ground can be rolled.
-const MOST_BACK = 240;
-const SHIP_SPEED = 270;
-const ENGINE_SPEED = 370;
+const MOST_BACK = 400;
+const SHIP_SPEED = 370;
+const ENGINE_SPEED = 490;
 const SHIP_RADIUS = 19;
 // The scale of the picture of the ship, and of what is bolted onto it.
-const SHIP_SIZE = 0.39;
+const SHIP_SIZE = 0.42;
 const KIT_SIZE = 0.3;
+// Enemy shots cross the large field faster than their given speed.
+const QUICK = 1.25;
+const PAGE = 640;
 const START_SHIPS = 3;
 const ARMOUR = 100;
 const PLATING = 60;
@@ -36,19 +39,19 @@ const CLEAR_SECONDS = 2.4;
 const MESSAGE_SECONDS = 2.6;
 
 const FIRE_GAP = 0.14;
-const SHOT_SPEED = 720;
+const SHOT_SPEED = 1_000;
 const TWIN_GAP = 0.3;
 const ROCKET_GAP = 0.85;
 const OVERCHARGE_SECONDS = 10;
-const SAW_REACH = 74;
+const SAW_REACH = 78;
 const SAW_DAMAGE = 9;
 
 const HURT = { shot: 12, touch: 20, scrape: 14, arm: 24 };
 const COIN_VALUE = 10;
 const COIN_SECONDS = 9;
-const MAGNET_REACH = 210;
-const COIN_REACH = 60;
-// Picking up bolts without being hit makes everything worth more.
+const MAGNET_REACH = 290;
+const COIN_REACH = 80;
+// Picking up crystals without being hit makes everything worth more.
 const COINS_PER_STEP = 12;
 const MOST_TIMES = 5;
 
@@ -62,6 +65,7 @@ const CARGO_LIGHTS = ["255 190 40", "60 255 140", "70 170 255", "255 80 60"];
 const PARTS = ["side", "tail", "rockets", "saw", "twin", "nose"];
 const COLOURS = {
   yellow: "#ffd400",
+  crystal: "#6fe3ff",
   text: "#ffffff",
   muted: "#aab3c2",
   panel: "rgb(12 15 24 / 90%)",
@@ -86,7 +90,7 @@ function isHeadingFor({ x, y, dx, dy }, spot) {
   return ahead > 0 && Math.abs(beside) < spot.radius;
 }
 
-// How everything in the garage looks on its shelf.
+// How everything in the shop looks on its shelf.
 const PICTURES = {
   nose: { row: 12, column: 0, size: 0.4 },
   side: { row: 12, column: 0, size: 0.38, turn: Math.PI / 2 },
@@ -94,14 +98,14 @@ const PICTURES = {
   twin: { row: 12, column: 1, size: 0.34 },
   rockets: { row: 12, column: 4, size: 0.34 },
   saw: { row: 12, column: 3, size: 0.28 },
-  engine: { row: 10, column: 0, size: 0.32 },
-  magnet: { sheet: "limbs", column: 2, size: 0.3 },
+  engine: { row: 12, column: 6, size: 0.34 },
+  magnet: { row: 12, column: 5, size: 0.32 },
   plating: { row: 10, column: 2, size: 0.32 },
   repair: { row: 10, column: 1, size: 0.32 },
   spare: { sheet: "ship", column: 2, size: 0.21 },
 };
 
-// A riveted plate of metal to write on.
+// A plate of metal to write on.
 function drawPlate(context, { x, y, width, height, chosen, strong }) {
   const metal = context.createLinearGradient(0, y, 0, y + height);
   const [light, dark] = strong
@@ -149,7 +153,9 @@ export default class Breakers {
   };
 
   static size({ portrait }) {
-    return portrait ? { width: 640, height: 960 } : { width: 640, height: 720 };
+    return portrait
+      ? { width: 800, height: 1360 }
+      : { width: 960, height: 1200 };
   }
 
   constructor({ width, height, random = Math.random, sound = null }) {
@@ -161,7 +167,7 @@ export default class Breakers {
     this.score = 0;
     this.over = false;
     this.ships = START_SHIPS;
-    this.bolts = 0;
+    this.crystals = 0;
     this.fitted = {};
     this.sparesBought = 0;
     this.armour = ARMOUR;
@@ -200,12 +206,22 @@ export default class Breakers {
     };
   }
 
+  // Words, bars and the shop are laid out on a page that is 640 wide, and then
+  // enlarged to fit the field.
+  get zoom() {
+    return this.width / PAGE;
+  }
+
+  get page() {
+    return { width: PAGE, height: this.height / this.zoom };
+  }
+
   get shelf() {
     const columns = 2;
     const gap = 10;
-    const width = (this.width - 60 - gap) / columns;
-    const height = this.height > 800 ? 72 : 58;
-    const top = this.height > 800 ? 300 : 214;
+    const width = (this.page.width - 60 - gap) / columns;
+    const height = this.page.height > 780 ? 72 : 58;
+    const top = this.page.height > 780 ? 300 : 214;
     return STOCK.map((item, index) => ({
       item,
       x: 30 + (index % columns) * (width + gap),
@@ -218,7 +234,7 @@ export default class Breakers {
   get exit() {
     const last = this.shelf.at(-1);
     return {
-      x: this.width / 2 + 5,
+      x: this.page.width / 2 + 5,
       y: last.y,
       width: last.width,
       height: last.height,
@@ -227,14 +243,18 @@ export default class Breakers {
 
   startLevel(level) {
     this.level = level;
-    const { rows, waves } = makeLevel(level, this.random);
+    const { rows, waves } = makeLevel(
+      level,
+      this.random,
+      Math.ceil(this.width / CELL)
+    );
     this.rows = rows;
     this.waves = waves;
     this.scroll = 0;
     this.furthest = 0;
     this.guardiansDone = 0;
     this.guardian = null;
-    this.garage = null;
+    this.shop = null;
     this.clearIn = null;
     this.foes = [];
     this.shots = [];
@@ -261,8 +281,8 @@ export default class Breakers {
 
   step(dt, input) {
     this.time += dt;
-    if (this.garage) {
-      this.stepGarage(input);
+    if (this.shop) {
+      this.stepShop(input);
       return;
     }
     if (this.endingIn !== null) {
@@ -311,7 +331,7 @@ export default class Breakers {
       this.ship &&
       !this.guardian &&
       held.has("down") &&
-      this.ship.y >= this.height - 46;
+      this.ship.y >= this.height - 58;
     let speed = back ? -BACKWARDS : SCROLL * Math.min(this.pace, 1.35);
     if (back && this.scroll <= Math.max(this.furthest - MOST_BACK, 0)) {
       speed = 0;
@@ -365,7 +385,7 @@ export default class Breakers {
   spawnShip() {
     this.ship = {
       x: this.width / 2,
-      y: this.height - 110,
+      y: this.height - 150,
       lean: 0,
       safeFor: SAFE_SECONDS,
     };
@@ -403,7 +423,7 @@ export default class Breakers {
     } else {
       if (pointer) {
         // Stay in view above a finger.
-        this.goal = { x: pointer.x, y: pointer.y - 44 };
+        this.goal = { x: pointer.x, y: pointer.y - 60 };
       }
       if (this.goal) {
         dx = this.goal.x - ship.x;
@@ -429,15 +449,15 @@ export default class Breakers {
       this.stepSaw(dt);
     }
     if (Math.floor(this.time * 30) !== Math.floor((this.time - dt) * 30)) {
-      [-25, 25].forEach((side) =>
+      [-16, 16].forEach((side) =>
         this.spark({
           x: ship.x + side,
-          y: ship.y + 52,
+          y: ship.y + 56,
           dx: this.random() * 20 - 10,
           dy: 140,
           life: 0.22,
           size: 9,
-          colour: this.overcharge ? "120 230 255" : "255 150 50",
+          colour: this.overcharge ? "255 200 90" : "90 180 255",
         })
       );
     }
@@ -447,7 +467,7 @@ export default class Breakers {
   moveShip(dx, dy, dt) {
     const { ship } = this;
     ship.x = Math.min(Math.max(ship.x + dx, 38), this.width - 38);
-    ship.y = Math.min(Math.max(ship.y + dy, 40), this.height - 34);
+    ship.y = Math.min(Math.max(ship.y + dy, 80), this.height - 46);
 
     let touched = false;
     for (let pass = 0; pass < 2; pass++) {
@@ -538,16 +558,16 @@ export default class Breakers {
     if (this.fireIn <= 0) {
       this.fireIn = charged ? FIRE_GAP * 0.55 : FIRE_GAP;
       const nose = fitted.nose ?? 0;
-      shot(0, -44, 0, { damage: 1 + nose * 0.7, size: 1 + nose * 0.45 });
+      shot(0, -58, 0, { damage: 1 + nose * 0.7, size: 1 + nose * 0.45 });
       if (charged) {
-        [-0.3, -0.15, 0.15, 0.3].forEach((angle) => shot(0, -38, angle));
+        [-0.3, -0.15, 0.15, 0.3].forEach((angle) => shot(0, -46, angle));
       }
       if (fitted.side) {
-        shot(-46, 4, -Math.PI / 2);
-        shot(46, 4, Math.PI / 2);
+        shot(-58, 6, -Math.PI / 2);
+        shot(58, 6, Math.PI / 2);
       }
       if (fitted.tail) {
-        shot(0, 50, Math.PI);
+        shot(0, 62, Math.PI);
       }
       this.sound?.tone({
         from: 900 - nose * 160,
@@ -559,14 +579,14 @@ export default class Breakers {
     }
     if (fitted.twin && this.twinIn <= 0) {
       this.twinIn = TWIN_GAP;
-      [-20, 20].forEach((x) =>
-        shot(x, -30, 0, { damage: 2, size: 1.5, colour: "255 110 60" })
+      [-25, 25].forEach((x) =>
+        shot(x, -38, 0, { damage: 2, size: 1.5, colour: "150 110 255" })
       );
     }
     if (fitted.rockets && this.rocketIn <= 0) {
       this.rocketIn = ROCKET_GAP;
       [-1, 1].forEach((side) =>
-        shot(side * 44, 0, side * 0.6, { damage: 3, rocket: true })
+        shot(side * 48, 4, side * 0.6, { damage: 3, rocket: true })
       );
       this.sound?.noise({ seconds: 0.18, frequency: 1200, volume: 0.05 });
     }
@@ -613,7 +633,7 @@ export default class Breakers {
     }
   }
 
-  // --- the machines ---
+  // --- the aliens ---
 
   shootAt(from, speed) {
     const { x, y } = this.target;
@@ -624,8 +644,8 @@ export default class Breakers {
     this.enemyShots.push({
       x,
       y,
-      dx: Math.cos(angle) * speed * Math.min(this.pace, 1.4),
-      dy: Math.sin(angle) * speed * Math.min(this.pace, 1.4),
+      dx: Math.cos(angle) * speed * QUICK * Math.min(this.pace, 1.4),
+      dy: Math.sin(angle) * speed * QUICK * Math.min(this.pace, 1.4),
     });
   }
 
@@ -634,7 +654,7 @@ export default class Breakers {
       stepFoe(foe, dt, this);
       if (this.ship && near(foe, this.ship, foe.radius + SHIP_RADIUS - 3)) {
         this.damage(HURT.touch);
-        this.hitFoe(foe, foe.kind === "drill" || foe.kind === "turret" ? 1 : 9);
+        this.hitFoe(foe, foe.kind === "worm" || foe.kind === "turret" ? 1 : 9);
       }
     });
     this.foes = this.foes.filter(
@@ -658,8 +678,8 @@ export default class Breakers {
     foe.gone = true;
     this.earn(foe.points);
     this.explode(foe.x, foe.y, foe.radius / 24);
-    this.dropCoins(foe, foe.bolts);
-    if (foe.kind === "mine") {
+    this.dropCoins(foe, foe.crystals);
+    if (foe.kind === "spore") {
       for (let i = 0; i < 8; i++) {
         this.shoot(foe, (i / 8) * Math.PI * 2, 150);
       }
@@ -689,7 +709,7 @@ export default class Breakers {
       this.clearIn -= dt;
       if (this.clearIn <= 0) {
         this.clearIn = null;
-        this.openGarage();
+        this.openShop();
       }
       return;
     }
@@ -736,12 +756,13 @@ export default class Breakers {
         this.stagesWon.push({
           stage: this.level + 1,
           score: this.score - this.levelStart,
+          total: this.score,
         });
       }
     }
   }
 
-  // --- shots, bolts and crates ---
+  // --- shots, crystals and crates ---
 
   stepShots(dt) {
     const inside = ({ x, y }) =>
@@ -780,7 +801,7 @@ export default class Breakers {
         away: Math.hypot(spot.x - shot.x, spot.y - shot.y),
       }))
       .sort((a, b) => a.away - b.away);
-    const speed = Math.min(260 + shot.age * 700, 560);
+    const speed = Math.min(340 + shot.age * 900, 760);
     let angle = Math.atan2(shot.dy, shot.dx);
     if (nearest) {
       const { x, y } = nearest.spot;
@@ -860,8 +881,8 @@ export default class Breakers {
       coin.age += dt;
       if (ship && near(coin, ship, reach)) {
         const away = Math.max(Math.hypot(ship.x - coin.x, ship.y - coin.y), 1);
-        coin.x += ((ship.x - coin.x) / away) * 420 * dt;
-        coin.y += ((ship.y - coin.y) / away) * 420 * dt;
+        coin.x += ((ship.x - coin.x) / away) * 560 * dt;
+        coin.y += ((ship.y - coin.y) / away) * 560 * dt;
         if (away < 24) {
           this.collect();
           return false;
@@ -880,7 +901,7 @@ export default class Breakers {
   }
 
   collect() {
-    this.bolts += COIN_VALUE;
+    this.crystals += COIN_VALUE;
     this.earn(5);
     this.streak += 1;
     if (this.streak >= COINS_PER_STEP && this.times < MOST_TIMES) {
@@ -917,26 +938,26 @@ export default class Breakers {
       this.fitted[part.key] = (this.fitted[part.key] ?? 0) + 1;
       this.say(text(`stock.${part.key}`));
     } else {
-      this.bolts += 200;
-      this.say(text("bolts", { count: 200 }));
+      this.crystals += 200;
+      this.say(text("crystals", { count: 200 }));
     }
   }
 
-  // --- the garage ---
+  // --- the shop ---
 
-  openGarage() {
+  openShop() {
     if (this.endingIn !== null) {
       return;
     }
     // Whatever was left lying around is picked up first.
-    this.bolts += this.coins.length * COIN_VALUE;
+    this.crystals += this.coins.length * COIN_VALUE;
     this.coins = [];
     this.shots = [];
-    this.garage = { chosen: 0, advice: Math.floor(this.random() * 5) };
+    this.shop = { chosen: 0, advice: Math.floor(this.random() * 5) };
   }
 
-  leaveGarage() {
-    this.garage = null;
+  leaveShop() {
+    this.shop = null;
     this.goal = null;
     if (this.guardiansDone === 2) {
       this.startLevel(this.level + 1);
@@ -944,29 +965,30 @@ export default class Breakers {
     if (this.ship) {
       Object.assign(this.ship, {
         x: this.width / 2,
-        y: this.height - 110,
+        y: this.height - 150,
         safeFor: SAFE_SECONDS,
       });
     }
   }
 
-  stepGarage({ pressed, taps = [] }) {
-    const { garage, shelf } = this;
+  stepShop({ pressed, taps = [] }) {
+    const { shop, shelf } = this;
     const last = shelf.length;
     const within = ({ x, y }, box) =>
       x >= box.x &&
       x <= box.x + box.width &&
       y >= box.y &&
       y <= box.y + box.height;
-    const [point] = taps;
-    if (point) {
+    const [tap] = taps;
+    if (tap) {
+      const point = { x: tap.x / this.zoom, y: tap.y / this.zoom };
       const index = [...shelf, this.exit].findIndex((box) =>
         within(point, box)
       );
       if (index >= 0) {
         // The first tap picks something, so that its price can be read.
-        const again = garage.chosen === index || index === last;
-        garage.chosen = index;
+        const again = shop.chosen === index || index === last;
+        shop.chosen = index;
         if (again) {
           this.deal(index);
         }
@@ -979,16 +1001,16 @@ export default class Breakers {
       (pressed.has("down") ? 2 : 0) -
       (pressed.has("up") ? 2 : 0);
     if (move) {
-      garage.chosen = Math.min(Math.max(garage.chosen + move, 0), last);
+      shop.chosen = Math.min(Math.max(shop.chosen + move, 0), last);
     }
     if (pressed.has("leave")) {
-      this.leaveGarage();
+      this.leaveShop();
     } else if (pressed.has("fire")) {
-      this.deal(garage.chosen);
+      this.deal(shop.chosen);
     }
   }
 
-  // Every spare truck costs more than the one before.
+  // Every spare ship costs more than the one before.
   priceOf(item) {
     const times = item.key === "spare" ? this.sparesBought + 1 : 1;
     return priceOf(item, this.fitted) * times;
@@ -999,24 +1021,24 @@ export default class Breakers {
     const { fitted } = this;
     const item = STOCK[index];
     if (!item) {
-      this.leaveGarage();
+      this.leaveShop();
       return;
     }
     if (isFull(item, fitted)) {
-      this.bolts += resaleOf(item, fitted);
+      this.crystals += resaleOf(item, fitted);
       fitted[item.key] -= 1;
       this.armour = Math.min(this.armour, this.most);
-      this.garage.advice = "sold";
+      this.shop.advice = "sold";
       this.sound?.tone({ from: 700, to: 350, seconds: 0.2, type: "triangle" });
       return;
     }
     const price = this.priceOf(item);
-    if (this.bolts < price) {
-      this.garage.advice = "poor";
+    if (this.crystals < price) {
+      this.shop.advice = "poor";
       this.sound?.tone({ from: 160, to: 120, seconds: 0.2 });
       return;
     }
-    this.bolts -= price;
+    this.crystals -= price;
     if (item.key === "repair") {
       this.armour = this.most;
     } else if (item.key === "spare") {
@@ -1028,7 +1050,7 @@ export default class Breakers {
         this.armour += PLATING;
       }
     }
-    this.garage.advice = "bought";
+    this.shop.advice = "bought";
     this.sound?.tone({ from: 600, to: 1200, seconds: 0.2, type: "triangle" });
   }
 
@@ -1120,12 +1142,15 @@ export default class Breakers {
     this.drawSparks(context);
     this.enemyShots.forEach((shot) => this.drawEnemyShot(context, shot));
     context.restore();
+    context.save();
+    context.scale(this.zoom, this.zoom);
     this.drawStatus(context);
-    if (this.garage) {
-      this.drawGarage(context);
+    if (this.shop) {
+      this.drawShop(context);
     } else {
       this.drawMessage(context);
     }
+    context.restore();
   }
 
   drawShip(context, shadow = 0) {
@@ -1148,30 +1173,30 @@ export default class Breakers {
       this.drawFlames(context);
     }
     if (fitted.side) {
-      part(0, -30, 4, { turn: -Math.PI / 2 });
-      part(0, 30, 4, { turn: Math.PI / 2 });
+      part(0, -36, 6, { turn: -Math.PI / 2 });
+      part(0, 36, 6, { turn: Math.PI / 2 });
     }
     if (fitted.tail) {
-      part(0, 0, 32, { turn: Math.PI });
+      part(0, 0, 40, { turn: Math.PI });
     }
     if (fitted.rockets) {
-      part(4, -44, 6);
-      part(4, 44, 6);
+      part(4, -48, 12);
+      part(4, 48, 12);
     }
     const frame = { column: Math.round(ship.lean) + 2, x, y, size: SHIP_SIZE };
     drawFrame(context, "ship", { ...frame, shadow });
     if (fitted.twin) {
-      part(1, -20, -10);
-      part(1, 20, -10);
+      part(1, -25, -14);
+      part(1, 25, -14);
     }
     if (fitted.nose) {
-      part(0, 0, -34, { size: KIT_SIZE + fitted.nose * 0.03 });
+      part(0, 0, -40, { size: KIT_SIZE + fitted.nose * 0.03 });
     }
     if (fitted.saw) {
       const { saw } = this;
       part(3, saw.x - x, saw.y - y, { turn: this.time * 16 });
       if (!shadow) {
-        drawGlow(context, { ...saw, radius: 40, colour: "255 170 60" });
+        drawGlow(context, { ...saw, radius: 40, colour: "80 190 255" });
       }
     }
     if (ship.hitFor > this.time && !shadow) {
@@ -1185,12 +1210,12 @@ export default class Breakers {
   drawFlames(context) {
     const { x, y, thrust = 0 } = this.ship;
     const flicker = 1 + 0.18 * Math.sin(this.time * 60);
-    const colour = this.overcharge > 0 ? "70 190 255" : "255 120 30";
+    const colour = this.overcharge > 0 ? "255 190 60" : "50 150 255";
     const long = (2 + thrust * 0.7) * flicker;
-    [-25, 25].forEach((side) => {
-      const at = { x: x + side, y: y + 46 + thrust * 6 };
+    [-16, 16].forEach((side) => {
+      const at = { x: x + side, y: y + 48 + thrust * 6 };
       drawGlow(context, { ...at, radius: 15, long, colour });
-      drawGlow(context, { ...at, radius: 7, long, colour: "255 240 200" });
+      drawGlow(context, { ...at, radius: 7, long, colour: "225 245 255" });
     });
   }
 
@@ -1202,7 +1227,7 @@ export default class Breakers {
       drawGlow(context, { ...behind, radius: 18, colour: "255 150 50" });
       return;
     }
-    const tint = colour ?? (this.overcharge > 0 ? "60 180 255" : "255 170 30");
+    const tint = colour ?? (this.overcharge > 0 ? "255 190 40" : "50 190 255");
     if (age < 0.04) {
       drawGlow(context, { x, y, radius: 26 * size, colour: tint });
     }
@@ -1336,7 +1361,7 @@ export default class Breakers {
   }
 
   drawStatus(context) {
-    const { width } = this;
+    const { width, height } = this.page;
     drawPlate(context, { x: -6, y: -6, width: width + 12, height: 50 });
 
     const score = Math.floor(this.score).toLocaleString();
@@ -1377,18 +1402,18 @@ export default class Breakers {
       y: 23,
       size: 0.27,
     });
-    this.write(context, String(this.bolts), width - 42, 25, {
+    this.write(context, String(this.crystals), width - 42, 25, {
       size: 28,
       align: "right",
-      colour: COLOURS.yellow,
+      colour: COLOURS.crystal,
     });
 
     if (this.guardian) {
       const health = Math.max(this.guardian.health / this.guardian.most, 0);
       context.fillStyle = "rgb(5 7 12 / 70%)";
-      context.fillRect(40, this.height - 22, width - 80, 12);
+      context.fillRect(40, height - 22, width - 80, 12);
       context.fillStyle = "#ff3f6a";
-      context.fillRect(42, this.height - 20, (width - 84) * health, 8);
+      context.fillRect(42, height - 20, (width - 84) * health, 8);
     }
   }
 
@@ -1398,14 +1423,14 @@ export default class Breakers {
       return;
     }
     context.globalAlpha = Math.min((message.until - this.time) * 2, 1);
-    const y = this.height * 0.42;
-    this.write(context, message.title, this.width / 2, y, {
+    const y = this.page.height * 0.42;
+    this.write(context, message.title, this.page.width / 2, y, {
       size: 52,
       align: "center",
       colour: COLOURS.yellow,
     });
     if (message.note) {
-      this.write(context, message.note, this.width / 2, y + 42, {
+      this.write(context, message.note, this.page.width / 2, y + 42, {
         size: 26,
         align: "center",
       });
@@ -1413,8 +1438,9 @@ export default class Breakers {
     context.globalAlpha = 1;
   }
 
-  drawGarage(context) {
-    const { width, height, garage, fitted, shelf } = this;
+  drawShop(context) {
+    const { shop, fitted, shelf } = this;
+    const { width, height } = this.page;
     context.fillStyle = "rgb(5 7 12 / 78%)";
     context.fillRect(0, 0, width, height);
     const top = shelf[0].y;
@@ -1425,13 +1451,13 @@ export default class Breakers {
       const bob = Math.sin(this.time * 2.4) * 3;
       context.drawImage(dot, 24, 62 + bob, wide, tall);
     }
-    const left = this.height > 800 ? 245 : 170;
-    this.write(context, text("garage"), left, 92, {
+    const left = this.page.height > 780 ? 245 : 170;
+    this.write(context, text("shop"), left, 92, {
       size: 40,
       colour: COLOURS.yellow,
     });
-    const item = STOCK[garage.chosen];
-    const lines = [text(`advice.${garage.advice}`)];
+    const item = STOCK[shop.chosen];
+    const lines = [text(`advice.${shop.advice}`)];
     if (item) {
       lines.push(text(`about.${item.key}`));
     }
@@ -1445,9 +1471,9 @@ export default class Breakers {
     shelf.forEach(({ item: thing, ...box }, index) => {
       const full = isFull(thing, fitted);
       const price = full ? resaleOf(thing, fitted) : this.priceOf(thing);
-      const poor = !full && this.bolts < price;
+      const poor = !full && this.crystals < price;
       this.drawShelf(context, box, {
-        chosen: index === garage.chosen,
+        chosen: index === shop.chosen,
         picture: PICTURES[thing.key],
         name: text(`stock.${thing.key}`),
         price: full ? text("sell", { price }) : text("buy", { price }),
@@ -1455,7 +1481,7 @@ export default class Breakers {
       });
     });
     this.drawShelf(context, this.exit, {
-      chosen: garage.chosen === shelf.length,
+      chosen: shop.chosen === shelf.length,
       name: text("leave"),
       strong: true,
     });

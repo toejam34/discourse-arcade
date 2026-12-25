@@ -68,7 +68,10 @@ module DiscourseArcade
 
       game = Games.find(play.game_key)
       raise Discourse::NotFound if !game
-      previous_best = Scoreboard.new(game).for_user(current_user)&.score || 0
+      # This game may already be on the scoreboard, with the total of its stages.
+      others =
+        Play.scored.where(game_key: game.key, user_id: current_user.id).where.not(id: play.id)
+      previous_best = others.maximum(:score) || 0
 
       if !play.finish(score)
         return render_json_error(I18n.t("arcade.errors.score_refused"), status: 422)
@@ -80,7 +83,7 @@ module DiscourseArcade
     def finish_stage
       play = find_play
       stage = find_stage(Games.find(play.game_key) || raise(Discourse::NotFound))
-      if !play.finish_stage(stage, find_score)
+      if !play.finish_stage(stage, find_score, find_score(:total))
         return render_json_error(I18n.t("arcade.errors.score_refused"), status: 422)
       end
       render json: success_json
@@ -95,7 +98,7 @@ module DiscourseArcade
       user = User.find_by(id: params.require(:user_id).to_i)
       raise Discourse::NotFound if !user
 
-      count = Play.finished.where(game_key: game.key, user_id: user.id).delete_all
+      count = Play.scored.where(game_key: game.key, user_id: user.id).delete_all
       count += StageScore.where(game_key: game.key, user_id: user.id).delete_all
       StaffActionLogger.new(current_user).log_custom(
         "arcade_scores_removed",
@@ -123,9 +126,9 @@ module DiscourseArcade
         raise(Discourse::NotFound)
     end
 
-    def find_score
-      Integer(params.require(:score).to_s, 10, exception: false) ||
-        raise(Discourse::InvalidParameters.new(:score))
+    def find_score(name = :score)
+      Integer(params.require(name).to_s, 10, exception: false) ||
+        raise(Discourse::InvalidParameters.new(name))
     end
 
     def find_period

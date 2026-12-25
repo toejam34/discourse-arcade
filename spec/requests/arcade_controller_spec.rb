@@ -25,6 +25,7 @@ describe DiscourseArcade::ArcadeController do
       score: score,
       started_at: at - 5.minutes,
       finished_at: at,
+      scored_at: at,
     )
   end
 
@@ -143,15 +144,19 @@ describe DiscourseArcade::ArcadeController do
     context "with stages" do
       let(:game) { DiscourseArcade::Games.find("epochs") }
 
-      def win(play_id, stage, score)
-        put "/arcade/api/plays/#{play_id}/stages/#{stage}.json", params: { score: score }
+      def win(play_id, stage, score, total = score)
+        put "/arcade/api/plays/#{play_id}/stages/#{stage}.json",
+            params: {
+              score: score,
+              total: total,
+            }
         response.status
       end
 
       it "keeps the score of every stage, also when the game is never finished" do
         play_id = start_play
         expect(win(play_id, 1, 700)).to eq(200)
-        expect(win(play_id, 2, 900)).to eq(200)
+        expect(win(play_id, 2, 900, 1600)).to eq(200)
 
         get "/arcade/api/games/epochs/stages.json"
         stages = response.parsed_body["stages"]
@@ -162,7 +167,28 @@ describe DiscourseArcade::ArcadeController do
         expect(response.parsed_body["stage"]).to eq(2)
         expect(response.parsed_body["me"]["score"]).to eq(900)
         get "/arcade/api/games/epochs.json"
-        expect(response.parsed_body["scores"]).to eq([])
+        expect(response.parsed_body["scores"].map { |entry| entry["score"] }).to eq([1600])
+      end
+
+      it "replaces the total so far by the final score" do
+        play_id = start_play
+        win(play_id, 1, 700)
+        put "/arcade/api/plays/#{play_id}.json", params: { score: 950 }
+        expect(response.parsed_body["personal_best"]).to eq(true)
+        expect(DiscourseArcade::Play.find(play_id).score).to eq(950)
+
+        play_id = start_play
+        win(play_id, 1, 800)
+        put "/arcade/api/plays/#{play_id}.json", params: { score: 800 }
+        expect(response.parsed_body["personal_best"]).to eq(false)
+      end
+
+      it "refuses a stage without a believable total" do
+        play_id = start_play
+        expect(win(play_id, 1, 700, 500_000)).to eq(422)
+        expect(win(play_id, 1, 700, "1.5")).to eq(400)
+        expect(DiscourseArcade::StageScore.count).to eq(0)
+        expect(DiscourseArcade::Play.find(play_id).score).to eq(nil)
       end
 
       it "refuses stages out of order, twice, unknown, or with impossible scores" do

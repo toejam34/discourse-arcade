@@ -12,12 +12,15 @@ import DButton from "discourse/ui-kit/d-button";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
 import { formatScore } from "../lib/arcade/format.js";
-import { gameControls } from "../lib/arcade/registry.js";
+import { gameControls, stageName } from "../lib/arcade/registry.js";
 import Runner from "../lib/arcade/runner.js";
 import Sound from "../lib/arcade/sound.js";
 
 // How long to wait before trying again to save the score of a stage.
 const RETRY_AFTER = [2000, 8000];
+
+// How long the note about a saved stage stays.
+const NOTE_FOR = 6000;
 
 const MUTED_KEY = "arcade-muted";
 const MUSIC_OFF_KEY = "arcade-music-off";
@@ -30,6 +33,8 @@ export default class ArcadePlayer extends Component {
   @tracked score = null;
   @tracked personalBest = false;
   @tracked saveError = null;
+  // Whether the score of the last stage was saved: { text, failed }
+  @tracked note = null;
   @tracked muted = this.keyValueStore.get(MUTED_KEY) === "true";
   @tracked musicOn = this.keyValueStore.get(MUSIC_OFF_KEY) !== "true";
   size = this.args.game.size({
@@ -40,6 +45,7 @@ export default class ArcadePlayer extends Component {
   playId = null;
   // Stages are saved one after the other, and before the final score.
   stagesSaved = Promise.resolve();
+  stagesToSave = [];
 
   setupCanvas = modifier((canvas) => {
     this.canvas = canvas;
@@ -71,6 +77,7 @@ export default class ArcadePlayer extends Component {
 
   willDestroy() {
     super.willDestroy(...arguments);
+    clearTimeout(this.noteTimer);
     this.runner?.stop();
     this.sound.destroy();
   }
@@ -161,28 +168,57 @@ export default class ArcadePlayer extends Component {
 
   // The game goes on in the meantime.
   @action
-  stageWon({ stage, score }) {
-    const { playId } = this;
-    this.stagesSaved = this.stagesSaved.then(() =>
-      this.saveStage(playId, stage, score)
-    );
+  stageWon(won) {
+    this.stagesToSave.push({ ...won, playId: this.playId });
+    this.saveStages();
   }
 
-  async saveStage(playId, stage, score) {
+  // The server takes stages in order, so one that could not be sent is tried
+  // again before the next one.
+  saveStages() {
+    this.stagesSaved = this.stagesSaved.then(async () => {
+      while (this.stagesToSave.length) {
+        if (!(await this.saveStage(this.stagesToSave[0]))) {
+          return;
+        }
+        this.stagesToSave.shift();
+      }
+    });
+    return this.stagesSaved;
+  }
+
+  showNote(key, { stage, score }, failed = false) {
+    if (this.isDestroying) {
+      return;
+    }
+    clearTimeout(this.noteTimer);
+    const text = i18n(`arcade.${key}`, {
+      stage: stageName(this.args.gameKey, stage),
+      score: formatScore(score),
+    });
+    this.note = { text, failed };
+    this.noteTimer = setTimeout(() => (this.note = null), NOTE_FOR);
+  }
+
+  // Returns whether the server has answered, be it with a yes or a no.
+  async saveStage(won) {
+    const { playId, stage, score, total } = won;
     for (const wait of [...RETRY_AFTER, null]) {
       try {
         await ajax(`/arcade/api/plays/${playId}/stages/${stage}.json`, {
           type: "PUT",
-          data: { score },
+          data: { score, total },
         });
+        this.showNote("stage_saved", won);
         if (!this.isDestroying) {
           this.args.onScoreSaved?.();
         }
-        return;
+        return true;
       } catch (error) {
         const refused = error.jqXHR?.status >= 400 && error.jqXHR.status < 500;
         if (wait === null || refused) {
-          return;
+          this.showNote("stage_not_saved", won, true);
+          return refused;
         }
         await new Promise((resolve) => setTimeout(resolve, wait));
       }
@@ -200,7 +236,7 @@ export default class ArcadePlayer extends Component {
   async save() {
     this.phase = "saving";
     this.saveError = null;
-    await this.stagesSaved;
+    await this.saveStages();
 
     try {
       const { personal_best } = await ajax(
@@ -258,6 +294,17 @@ export default class ArcadePlayer extends Component {
           role="img"
           {{this.setupCanvas}}
         ></canvas>
+
+        <div aria-live="polite" class="arcade-player__notes">
+          {{#if this.note}}
+            <p
+              class={{concat
+                "arcade-player__note"
+                (if this.note.failed " --failed")
+              }}
+            >{{this.note.text}}</p>
+          {{/if}}
+        </div>
 
         {{#unless this.playing}}
           <div aria-live="polite" class="arcade-player__overlay">

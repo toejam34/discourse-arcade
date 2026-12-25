@@ -385,13 +385,15 @@ module("Discourse Arcade | Unit | epochs", function () {
 
   test("every island that is won gives a score of its own", function (assert) {
     const game = newGame();
-    game.world.points = 300;
+    // Fights are worth fractions of points, which the server would refuse.
+    game.world.points = 300.7;
     game.world.sectors.forEach((sector) => (sector.owner = PLAYER));
     step(game);
     const [won] = game.stagesWon;
     assert.strictEqual(won.stage, 1);
     assert.strictEqual(won.score, 300 + game.bonus);
     assert.strictEqual(game.score, won.score);
+    assert.strictEqual(won.total, won.score);
   });
 
   test("tapping a card changes what is being designed", function (assert) {

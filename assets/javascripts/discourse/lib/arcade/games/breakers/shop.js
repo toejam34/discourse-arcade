@@ -1,4 +1,4 @@
-// What Dot sells in the garage. Things that can be fitted once are sold back
+// What Ooma sells in the shop. Things that can be fitted once are sold back
 // for half of the price.
 export const STOCK = [
   { key: "nose", price: 400, steps: 2 },
