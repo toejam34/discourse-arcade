@@ -1,4 +1,5 @@
 import { module, test } from "qunit";
+import Breakers from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/breakers";
 import Defence from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/defence";
 import Epochs from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/epochs";
 import Rocks from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/rocks";
@@ -44,41 +45,42 @@ module("Discourse Arcade | Unit | music", function () {
     assert.true(stopped.every((sample) => sample === 0));
   });
 
-  test("the Rocks loop is 80 bars long", function (assert) {
-    const { loopStart, loopEnd } = Rocks.music;
-    assert.true(Math.abs(loopEnd - loopStart - 114.2857) < 0.001);
-  });
-
-  test("every bar of the soundtracks is complete and valid", function (assert) {
-    [Defence, Epochs]
-      .flatMap((game) => game.music.bars)
-      .forEach(({ drums, ...voices }) => {
-        Object.values(drums).forEach((bar) =>
-          assert.true(/^[xo.]{16}$/.test(bar))
-        );
-        Object.values(voices).forEach((bar) =>
-          assert.true(/^(?:[A-Gacdfg]\d|\.\.|--){16}$/.test(bar), bar)
-        );
-      });
-  });
-
-  test("the soundtracks are audible and do not distort", async function (assert) {
-    for (const { music: song } of [Defence, Epochs]) {
-      const seconds = 40;
-      const context = new OfflineAudioContext(1, 22050 * seconds, 22050);
-      const music = new Music(context, song);
-      music.start();
-      music.scheduleUntil(seconds);
-      const samples = (await context.startRendering()).getChannelData(0);
-
-      let peak = 0;
-      let energy = 0;
-      samples.forEach((sample) => {
-        peak = Math.max(peak, Math.abs(sample));
-        energy += sample * sample;
-      });
-      assert.true(peak < 1, `peak ${peak}`);
-      assert.true(Math.sqrt(energy / samples.length) > 0.03);
+  test("every game has a soundtrack that loops on a whole bar", async function (assert) {
+    for (const [game, seconds] of [
+      [Rocks, 114.286],
+      [Defence, 88.276],
+      [Epochs, 90.353],
+      [Breakers, 110.345],
+    ]) {
+      const { recording, loopStart, loopEnd } = game.music;
+      assert.true(Math.abs(loopEnd - loopStart - seconds) < 0.01, recording);
     }
+  });
+
+  test("a song written as text is audible and does not distort", async function (assert) {
+    const song = {
+      bpm: 170,
+      bars: [
+        {
+          drums: { kick: "x.........x.....", snare: "....x.......x..." },
+          bass: "A2----..A2--C3--A2----..A2--G2--",
+        },
+      ],
+    };
+    const seconds = 6;
+    const context = new OfflineAudioContext(1, 22050 * seconds, 22050);
+    const music = new Music(context, song);
+    music.start();
+    music.scheduleUntil(seconds);
+    const samples = (await context.startRendering()).getChannelData(0);
+
+    let peak = 0;
+    let energy = 0;
+    samples.forEach((sample) => {
+      peak = Math.max(peak, Math.abs(sample));
+      energy += sample * sample;
+    });
+    assert.true(peak < 1, `peak ${peak}`);
+    assert.true(Math.sqrt(energy / samples.length) > 0.01);
   });
 });

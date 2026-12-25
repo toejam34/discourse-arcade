@@ -1,4 +1,4 @@
-import { ROCKS_SONG } from "../songs/rocks.js";
+import { recordedSong } from "../songs/recorded.js";
 
 // Rocks: fly through a field of rocks, shoot them into smaller rocks,
 // and stay out of the way of what is left.
@@ -44,7 +44,7 @@ const COLOURS = {
 
 export default class Rocks {
   // Buttons for touch screens, in the order they appear.
-  static music = ROCKS_SONG;
+  static music = recordedSong("rocks", { bars: 80, bpm: 168 });
   static touch = [
     { action: "left", icon: "rotate-left", side: "left" },
     { action: "right", icon: "rotate-right", side: "left" },

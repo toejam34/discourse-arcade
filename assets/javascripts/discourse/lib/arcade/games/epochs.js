@@ -1,5 +1,5 @@
 import { i18n } from "discourse-i18n";
-import { EPOCHS_SONG } from "../songs/epochs.js";
+import { recordedSong } from "../songs/recorded.js";
 import { art, drawFrame, makeCanvas, preload, SHEETS } from "./epochs/art.js";
 import Scene, { preloadLands } from "./epochs/scene.js";
 import { MACHINES, POSES } from "./epochs/soldiers.js";
@@ -146,7 +146,7 @@ function within(point, { x, y, width, height }) {
 }
 
 export default class Epochs {
-  static music = EPOCHS_SONG;
+  static music = recordedSong("epochs-music", { bars: 64, bpm: 170 });
   static usesPointer = true;
   static touch = [];
 

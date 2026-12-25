@@ -84,6 +84,23 @@ describe "Arcade" do
     end
   end
 
+  it "plays Breakers with its own soundtrack" do
+    sign_in(user)
+    visit("/arcade")
+    find(".arcade-card[data-game='breakers']").click
+    find(".arcade-player__play").click
+    expect(page).to have_css(".arcade-player[data-phase='playing']")
+    expect(page).to have_css(".arcade-scoreboard__stages-button", text: "Levels")
+
+    %w[breakers defence epochs-music rocks].each do |folder|
+      get_status = <<~JS
+        const done = arguments[arguments.length - 1];
+        fetch("/plugins/discourse-arcade/audio/#{folder}/soundtrack.mp3").then((r) => done(r.status));
+      JS
+      expect(page.evaluate_async_script(get_status)).to eq(200)
+    end
+  end
+
   it "shows who is the best on every island" do
     DiscourseArcade::StageScore.create!(
       play_id: 1,

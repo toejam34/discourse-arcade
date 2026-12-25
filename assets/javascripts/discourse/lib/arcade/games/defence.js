@@ -1,4 +1,4 @@
-import { DEFENCE_SONG } from "../songs/defence.js";
+import { recordedSong } from "../songs/recorded.js";
 
 // Defence: missiles fall on six cities. Fire from three bases to put
 // explosions in their way, and make the ammunition last.
@@ -34,7 +34,7 @@ const COLOURS = {
 };
 
 export default class Defence {
-  static music = DEFENCE_SONG;
+  static music = recordedSong("defence", { bars: 64, bpm: 174 });
   static usesPointer = true;
   // The game draws its own crosshair.
   static hidesCursor = true;

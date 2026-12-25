@@ -5,12 +5,10 @@ play, and every game has a scoreboard for all time, this month and this week.
 
 The first game is **Rocks**: fly through a field of rocks, blast them
 into smaller ones, and watch out for saucers. It works with a keyboard or on a
-touch screen. It has a drum and bass soundtrack in the style of the early
-nineties.
+touch screen.
 
 The second is **Defence**: missiles fall on six cities, and you blow them
-up before they land. Click or tap to fire. It has its own soundtrack, which
-players can turn off separately from the other sounds.
+up before they land. Click or tap to fire.
 
 The third is **Epochs**, a strategy game in the style of the early 90s:
 pick one of four leaders, design weapons and defences, build mines and factories,
@@ -18,6 +16,15 @@ and fight your way through ten epochs, from rocks to flying saucers, on 28
 islands. You look down on each land, where the people, buildings and weapons
 change with every epoch. Big moments are announced aloud, in browsers that can
 play sound.
+
+The fourth is **Breakers**, a scrolling shooter: fly a breakdown truck through
+five places that are overrun by rogue scrapyard machines, bolt on weapons, and
+trade in Dot's garage. Every half of a level ends with a large guardian that
+can only be hurt in its weak spots. The ground also rolls back, if you fly to
+the bottom and keep going.
+
+Every game has its own drum and bass soundtrack, which players can turn off
+separately from the other sounds.
 
 ## Install
 
@@ -99,12 +106,12 @@ export default class MyGame {
 
 For music, set `static music` to a song. Songs are written as text in
 `lib/arcade/songs` and played on synthesised instruments. A song can also be a
-recording: see `songs/rocks.js`. Only use tunes you wrote or have the
+recording: see `songs/recorded.js`. Only use tunes you wrote or have the
 rights to.
 
-The Rocks soundtrack is an original piece. Its drums are real recordings
+The soundtracks are original pieces. Their drums are real recordings
 from [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums),
-which are in the public domain (CC0). Everything else in it is synthesised.
+which are in the public domain (CC0). Everything else in them is synthesised.
 
 The voice clips for Epochs are in `public/audio/epochs`, one for
 each message. They were made with the
@@ -112,7 +119,7 @@ each message. They were made with the
 given a slightly low-quality sound to suit the period. To use a real voice,
 record the same lines and save them as MP3 files under the same names.
 
-The pictures for Epochs are in `public/images/epochs`. They are
+The pictures for Epochs and Breakers are in `public/images`. They are
 original 3D models, made and rendered with Blender. A `-tint` picture marks the
 parts of its namesake that take the colour of a tribe. The rules of the game
 are in `lib/arcade/games/epochs/world.js`, apart from everything that
