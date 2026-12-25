@@ -1,8 +1,18 @@
 // The rules of Turbo Epochs, without anything about the screen. The player
-// and the rivals act through the same methods: assign() and send().
+// and the rivals act through the same methods, such as assign() and send().
+//
+// Men, minerals and designs depend on each other: idle men breed, miners dig
+// up minerals, researchers design things, and an army needs both a design and
+// minerals before it carries weapons.
 export const PLAYER = 0;
-export const JOBS = ["research", "build", "army"];
+export const JOBS = ["research", "mine", "build", "army"];
+export const DESIGNS = ["weapon", "defence", "shield"];
 export const LAST_EPOCH = 9;
+
+// Aircraft reach lands that are not next door: how many steps, by epoch.
+const BIPLANES = 6;
+export const NUCLEAR = 8;
+const REACH = { 6: 2, 7: 3, 8: 3, 9: 99 };
 
 const COLUMNS = 4;
 const ROWS = 3;
@@ -12,13 +22,27 @@ const BREED = 0.03;
 const MARCH_SECONDS = 2.2;
 const SETTLERS = 6;
 
+const DESIGN_COST = 125;
+const DESIGNS_PER_EPOCH = 2;
+const START_MINERALS = 25;
+const MINE_RATE = 0.16;
+// A little ore can be picked up from the surface.
+const SURFACE_RATE = 0.12;
+
 const HIT = 0.1;
-const CIVILIAN_HIT = 0.03;
+const CIVILIAN_HIT = 0.045;
 const TOWER_HIT = 0.035;
 const EPOCH_POWER = 1.45;
 
+export const NUKE_COST = 80;
+const NUKE_SECONDS = 4;
+const NUKE_EVERY = 40;
+const ALLIANCE_SECONDS = 90;
+const OFFER_EVERY = 15;
+
 const POINTS = {
-  epoch: 250,
+  epoch: 200,
+  design: 50,
   settle: 100,
   capture: 500,
   kill: 5,
@@ -27,26 +51,67 @@ const POINTS = {
 };
 const TARGET_SECONDS = 300;
 
+// What each leader is like as a rival: how warlike, how keen on mining, what
+// they design first, and how likely they are to accept an alliance.
+export const LEADERS = [
+  { key: "scarletta", war: 1.25, mine: 1, first: "weapon", friendly: 0.3 },
+  { key: "maximus", war: 1, mine: 1.1, first: "shield", friendly: 0.5 },
+  { key: "jinx", war: 1.1, mine: 0.8, first: null, friendly: 0.65 },
+  { key: "goldbeard", war: 0.9, mine: 1.5, first: "defence", friendly: 0.45 },
+];
+
+// How strong one man is with the weapons of an epoch. -1 means bare hands.
+export function might(level) {
+  return EPOCH_POWER ** level;
+}
+
+export function levelOf(strength) {
+  return Math.max(
+    -1,
+    Math.round(Math.log(Math.max(strength, 0.01)) / Math.log(EPOCH_POWER))
+  );
+}
+
 export default class World {
-  constructor({ island, random, onEvent }) {
+  constructor({ island, random, onEvent, leader = 0, men = START_MEN }) {
     this.island = island;
     this.random = random;
     this.onEvent = onEvent;
     this.time = 0;
     this.points = 0;
     this.marches = [];
+    this.missiles = [];
+    this.startMen = men;
 
     const rivals = Math.min(1 + Math.floor(island / 2), 3);
     const epoch = Math.min(island - 1, 6);
+    const others = LEADERS.map((_, id) => id).filter((id) => id !== leader);
     this.players = Array.from({ length: rivals + 1 }, (_, id) => ({
       id,
+      leader:
+        id === PLAYER
+          ? leader
+          : others.splice(Math.floor(this.random() * others.length), 1)[0],
       epoch,
       startEpoch: epoch,
-      research: 0,
+      // The latest epoch for which each kind of thing was designed.
+      weapon: epoch - 1,
+      defence: epoch - 1,
+      shield: epoch - 1,
+      project: "weapon",
+      progress: { weapon: 0, defence: 0, shield: 0 },
+      minerals: START_MINERALS + epoch * 5,
+      ally: null,
+      allyUntil: 0,
+      offerFrom: 0,
+      nukeFrom: 0,
+      // Minerals kept back for a missile.
+      reserve: 0,
       // Rivals work slower than the player at first, and faster later on.
-      pace: id === PLAYER ? 1 : Math.min(0.58 + island * 0.08, 1.3),
+      pace: id === PLAYER ? 1 : Math.min(0.62 + island * 0.08, 1.3),
       thinkIn: 2 + this.random() * 2,
     }));
+    this.players.slice(1).forEach((rival) => this.chooseProject(rival));
 
     this.sectors = this.makeIsland(Math.min(5 + island, 11));
     this.placePlayers();
@@ -70,8 +135,7 @@ export default class World {
       }
     }
 
-    const adjacent = (a, b) =>
-      Math.abs(a.column - b.column) + Math.abs(a.row - b.row) === 1;
+    const adjacent = (a, b) => this.distance(a, b) === 1;
     const chosen = [cells[Math.floor(this.random() * cells.length)]];
     while (chosen.length < size) {
       const shore = cells.filter(
@@ -88,9 +152,13 @@ export default class World {
       owner: null,
       idle: 0,
       research: 0,
+      mine: 0,
       build: 0,
       army: 0,
+      // The strength of all the soldiers together.
+      power: 0,
       tower: 0,
+      deposit: Math.round(180 + this.random() * 220),
       sieges: [],
     }));
     sectors.forEach((sector) => {
@@ -103,19 +171,17 @@ export default class World {
     const homes = [
       this.sectors[Math.floor(this.random() * this.sectors.length)],
     ];
-    const away = (a, b) =>
-      Math.abs(a.column - b.column) + Math.abs(a.row - b.row);
 
     while (homes.length < this.players.length) {
       const free = this.sectors.filter((sector) => !homes.includes(sector));
       const nearest = (sector) =>
-        Math.min(...homes.map((home) => away(home, sector)));
+        Math.min(...homes.map((home) => this.distance(home, sector)));
       homes.push(free.reduce((a, b) => (nearest(b) > nearest(a) ? b : a)));
     }
 
     homes.forEach((home, id) => {
       home.owner = id;
-      home.idle = START_MEN;
+      home.idle = id === PLAYER ? this.startMen : START_MEN;
       home.tower = 20;
     });
   }
@@ -126,16 +192,94 @@ export default class World {
     return this.sectors.filter(({ owner }) => owner === id);
   }
 
+  // The player may choose where to land, as long as nobody lives there.
+  land(sector) {
+    const [home] = this.owned(PLAYER);
+    if (sector.owner !== null) {
+      return false;
+    }
+    const { owner, idle, tower } = home;
+    Object.assign(home, { owner: null, idle: 0, tower: 0 });
+    Object.assign(sector, { owner, idle, tower });
+    return true;
+  }
+
   men(sector) {
-    return sector.idle + sector.research + sector.build + sector.army;
+    return sector.army + this.workers(sector);
   }
 
-  maxTower(sector) {
-    return 40 + 8 * (this.players[sector.owner]?.epoch ?? 0);
+  workers({ idle, research, mine, build }) {
+    return idle + research + mine + build;
   }
 
-  researchCost(player) {
-    return 260 * 1.35 ** (player.epoch - player.startEpoch);
+  // Defenders use whichever is better: the weapons that they were given or
+  // the ones that were designed to defend the tower.
+  guard({ owner, army, power }) {
+    const own = army > 0 ? power / army : 0;
+    return Math.max(own, might(this.players[owner].defence));
+  }
+
+  maxTower({ owner }) {
+    return 45 + 10 * ((this.players[owner]?.shield ?? -1) + 1);
+  }
+
+  designCost(player) {
+    return DESIGN_COST * 1.3 ** (player.epoch - player.startEpoch);
+  }
+
+  hasDesigned(player, kind) {
+    return player[kind] >= player.epoch;
+  }
+
+  distance(a, b) {
+    return Math.abs(a.column - b.column) + Math.abs(a.row - b.row);
+  }
+
+  // How far the army of this land can go.
+  reach({ army, power }) {
+    const level = army >= 1 ? levelOf(power / army) : -1;
+    return level >= BIPLANES ? REACH[Math.min(level, LAST_EPOCH)] : 1;
+  }
+
+  areAllies(a, b) {
+    return a !== null && b !== null && a !== b && this.players[a].ally === b;
+  }
+
+  canSend(sector, target) {
+    return (
+      sector !== target &&
+      sector.army >= 1 &&
+      !this.areAllies(sector.owner, target.owner) &&
+      (sector.neighbours.includes(target) ||
+        this.distance(sector, target) <= this.reach(sector))
+    );
+  }
+
+  canLaunch(player) {
+    return (
+      player.weapon >= NUCLEAR &&
+      player.minerals >= NUKE_COST &&
+      this.time >= player.nukeFrom
+    );
+  }
+
+  canStrike(player, target) {
+    return (
+      target.owner !== null &&
+      target.owner !== player.id &&
+      !this.areAllies(player.id, target.owner)
+    );
+  }
+
+  // An alliance only makes sense while there is someone else to fight.
+  canOffer(player, other) {
+    return (
+      player.id !== other.id &&
+      player.ally === null &&
+      other.ally === null &&
+      this.time >= player.offerFrom &&
+      this.players.filter(({ id }) => this.isAlive(id)).length > 2
+    );
   }
 
   isAlive(id) {
@@ -156,24 +300,94 @@ export default class World {
       count > 0
         ? Math.min(count, Math.floor(sector.idle))
         : -Math.min(-count, sector[job]);
+    if (job === "army") {
+      // Recruits come with bare hands; whoever leaves hands in his weapon.
+      sector.power +=
+        moved > 0
+          ? moved * might(-1)
+          : (moved * sector.power) / Math.max(sector.army, 0.01);
+    }
     sector.idle -= moved;
     sector[job] += moved;
     return moved;
   }
 
+  design(player, kind) {
+    if (this.hasDesigned(player, kind)) {
+      return false;
+    }
+    player.project = kind;
+    return true;
+  }
+
   send(sector, target) {
-    if (sector.army < 1 || !sector.neighbours.includes(target)) {
+    if (!this.canSend(sector, target)) {
       return false;
     }
     this.marches.push({
       owner: sector.owner,
       men: sector.army,
+      power: sector.power,
+      flying: !sector.neighbours.includes(target),
       from: sector,
       to: target,
       progress: 0,
     });
     sector.army = 0;
+    sector.power = 0;
     return true;
+  }
+
+  launch(player, from, target) {
+    if (!this.canLaunch(player) || !this.canStrike(player, target)) {
+      return false;
+    }
+    player.minerals -= NUKE_COST;
+    player.nukeFrom = this.time + NUKE_EVERY;
+    this.missiles.push({ owner: player.id, from, to: target, progress: 0 });
+    if (target.owner === PLAYER) {
+      this.onEvent("incoming");
+    }
+    return true;
+  }
+
+  offerAlliance(player, other) {
+    if (!this.canOffer(player, other)) {
+      return false;
+    }
+    player.offerFrom = this.time + OFFER_EVERY;
+    if (this.random() >= LEADERS[other.leader].friendly) {
+      this.onEvent("refused");
+      return false;
+    }
+    [
+      [player, other],
+      [other, player],
+    ].forEach(([a, b]) => {
+      a.ally = b.id;
+      a.allyUntil = this.time + ALLIANCE_SECONDS;
+    });
+    this.onEvent("allied");
+
+    // Allies stop fighting: the besiegers go home.
+    this.sectors.forEach((sector) => {
+      sector.sieges = sector.sieges.filter((siege) => {
+        if (!this.areAllies(siege.owner, sector.owner)) {
+          return true;
+        }
+        this.goHome(siege);
+        return false;
+      });
+    });
+    return true;
+  }
+
+  goHome({ owner, men, power }) {
+    const [home] = this.owned(owner);
+    if (home) {
+      home.army += men;
+      home.power += power;
+    }
   }
 
   // --- time ---
@@ -181,8 +395,9 @@ export default class World {
   step(dt) {
     this.time += dt;
     this.sectors.forEach((sector) => this.stepSector(sector, dt));
-    this.players.forEach((player) => this.stepResearch(player));
+    this.players.forEach((player) => this.stepPlayer(player));
     this.stepMarches(dt);
+    this.stepMissiles(dt);
     this.sectors.forEach((sector) => this.stepSieges(sector, dt));
 
     this.players.slice(1).forEach((rival) => {
@@ -210,22 +425,92 @@ export default class World {
         sector.tower + sector.build * 0.12 * dt
       );
     }
-    if (player.epoch < LAST_EPOCH) {
-      player.research += sector.research * player.pace * dt;
+
+    const dug = Math.min(
+      sector.deposit,
+      sector.mine * MINE_RATE * player.pace * dt
+    );
+    if (dug > 0) {
+      sector.deposit -= dug;
+      if (sector.deposit <= 0 && sector.owner === PLAYER) {
+        this.onEvent("exhausted");
+      }
+    }
+    player.minerals += dug + SURFACE_RATE * player.pace * dt;
+
+    this.arm(sector, player, dt);
+    if (!this.hasDesigned(player, player.project)) {
+      player.progress[player.project] += sector.research * player.pace * dt;
     }
   }
 
-  stepResearch(player) {
-    const cost = this.researchCost(player);
-    if (player.epoch < LAST_EPOCH && player.research >= cost) {
-      player.research -= cost;
+  // Minerals turn into weapons of the latest design.
+  arm(sector, player, dt) {
+    const level = player.weapon;
+    const missing = sector.army * might(level) - sector.power;
+    if (missing <= 0.001 || sector.army < 0.5) {
+      return;
+    }
+    const price = (1.6 + level * 0.35) / might(level);
+    const made = Math.min(
+      missing,
+      (sector.army * 0.3 + 1) * might(level) * dt,
+      Math.max(player.minerals - player.reserve, 0) / price
+    );
+    sector.power += made;
+    player.minerals -= made * price;
+  }
+
+  stepPlayer(player) {
+    const { project, epoch } = player;
+    if (
+      !this.hasDesigned(player, project) &&
+      player.progress[project] >= this.designCost(player)
+    ) {
+      player[project] = epoch;
+      this.finishDesign(player, project);
+    }
+
+    if (
+      player.ally !== null &&
+      (this.time >= player.allyUntil ||
+        this.players.filter(({ id }) => this.isAlive(id)).length <= 2)
+    ) {
+      const ally = this.players[player.ally];
+      player.ally = null;
+      ally.ally = null;
+      if (player.id === PLAYER || ally.id === PLAYER) {
+        this.onEvent("broken");
+      }
+    }
+  }
+
+  // Two designs are enough to reach the next epoch, so which two matters.
+  finishDesign(player, kind) {
+    const done = DESIGNS.filter((other) => this.hasDesigned(player, other));
+    const isPlayer = player.id === PLAYER;
+    if (isPlayer) {
+      this.points += POINTS.design;
+    }
+
+    if (done.length >= DESIGNS_PER_EPOCH && player.epoch < LAST_EPOCH) {
       player.epoch += 1;
-      if (player.id === PLAYER) {
+      player.progress = { weapon: 0, defence: 0, shield: 0 };
+      if (isPlayer) {
         this.points += POINTS.epoch;
         this.onEvent("epoch");
       } else if (player.epoch > this.players[PLAYER].epoch) {
         this.onEvent("behind");
       }
+    } else if (isPlayer) {
+      this.onEvent(kind);
+    }
+
+    if (isPlayer) {
+      const next = DESIGNS.find((other) => !this.hasDesigned(player, other));
+      player.project = next ?? player.project;
+    } else {
+      this.chooseProject(player);
     }
   }
 
@@ -242,11 +527,58 @@ export default class World {
     arrived.forEach((march) => this.arrive(march));
   }
 
-  arrive({ owner, men, to }) {
+  stepMissiles(dt) {
+    const landed = [];
+    this.missiles = this.missiles.filter((missile) => {
+      missile.progress += dt / NUKE_SECONDS;
+      if (missile.progress >= 1) {
+        landed.push(missile);
+        return false;
+      }
+      return true;
+    });
+    landed.forEach((missile) => this.explode(missile));
+  }
+
+  // Everyone in the land dies, unless its tribe has the deterrent.
+  explode({ owner, to }) {
+    if (to.owner === null) {
+      return;
+    }
+    const victim = to.owner;
+    if (this.players[victim].defence >= NUCLEAR) {
+      if (victim === PLAYER || owner === PLAYER) {
+        this.onEvent("deterred");
+      }
+      return;
+    }
+    if (owner === PLAYER) {
+      this.points += Math.round(this.men(to)) * POINTS.kill;
+    }
+    to.struckAt = this.time;
+    to.sieges = [];
+    Object.assign(to, {
+      owner: null,
+      idle: 0,
+      research: 0,
+      mine: 0,
+      build: 0,
+      army: 0,
+      power: 0,
+      tower: 0,
+    });
+    this.onEvent(victim === PLAYER ? "nuked" : "struck");
+  }
+
+  arrive(march) {
+    const { owner, men, power, to } = march;
     if (to.owner === owner) {
       to.army += men;
+      to.power += power;
+    } else if (this.areAllies(owner, to.owner)) {
+      this.goHome(march);
     } else if (to.owner === null) {
-      this.take(to, owner, men);
+      this.take(to, owner, men, power);
       if (owner === PLAYER) {
         this.points += POINTS.settle;
         this.onEvent("settled");
@@ -255,8 +587,9 @@ export default class World {
       const siege = to.sieges.find((other) => other.owner === owner);
       if (siege) {
         siege.men += men;
+        siege.power += power;
       } else {
-        to.sieges.push({ owner, men });
+        to.sieges.push({ owner, men, power });
       }
       if (to.owner === PLAYER) {
         this.onEvent("attacked");
@@ -264,23 +597,19 @@ export default class World {
     }
   }
 
-  take(sector, owner, men) {
+  // The newcomers keep their weapons if they are put in the army again.
+  take(sector, owner, men, power) {
+    const armed = power / men > might(-1) * 1.1 && sector.owner !== null;
     Object.assign(sector, {
       owner,
-      idle: men,
+      idle: armed ? 0 : men,
       research: 0,
+      mine: 0,
       build: 0,
-      army: 0,
+      army: armed ? men : 0,
+      power: armed ? power : 0,
       tower: 8,
     });
-  }
-
-  // How hard one side hits the other, given both epochs.
-  edge(attacker, defender) {
-    return (
-      EPOCH_POWER **
-      (this.players[attacker].epoch - this.players[defender].epoch)
-    );
   }
 
   stepSieges(sector, dt) {
@@ -288,24 +617,21 @@ export default class World {
       if (siege.owner === sector.owner) {
         // The besiegers' side already took this sector: join them.
         sector.army += siege.men;
+        sector.power += siege.power;
         siege.men = 0;
         continue;
       }
 
       const defender = sector.owner;
-      const attack = siege.men * HIT * this.edge(siege.owner, defender) * dt;
-      const workers = sector.idle + sector.research + sector.build;
-      const defence =
-        (sector.army * HIT +
-          workers * CIVILIAN_HIT +
-          sector.tower * TOWER_HIT) *
-        this.edge(defender, siege.owner) *
-        dt;
+      const skill = siege.power / siege.men;
+      const attack = siege.power * HIT * dt;
+      const defence = (this.resistance(sector) * dt) / skill;
 
       const towerBefore = sector.tower / this.maxTower(sector);
       const killedDefenders = this.hurt(sector, attack);
       const killedAttackers = Math.min(siege.men, defence);
       siege.men -= killedAttackers;
+      siege.power -= killedAttackers * skill;
 
       if (siege.owner === PLAYER) {
         this.points += killedDefenders * POINTS.kill;
@@ -323,7 +649,7 @@ export default class World {
       }
 
       if (siege.men > 0.5 && this.men(sector) < 0.5) {
-        this.take(sector, siege.owner, siege.men);
+        this.take(sector, siege.owner, siege.men, siege.power);
         siege.men = 0;
         if (siege.owner === PLAYER) {
           this.points += POINTS.capture;
@@ -336,19 +662,37 @@ export default class World {
     sector.sieges = sector.sieges.filter(({ men }) => men > 0.5);
   }
 
+  // How hard a land hits back.
+  resistance(sector) {
+    const { defence } = this.players[sector.owner];
+    return (
+      sector.army * this.guard(sector) * HIT +
+      this.workers(sector) * CIVILIAN_HIT * might(defence - 1) +
+      sector.tower * TOWER_HIT * might(defence)
+    );
+  }
+
   // The tower takes half of the damage while it stands. Soldiers fall before
   // workers. Returns how many men were lost.
   hurt(sector, damage) {
-    const onTower = Math.min(sector.tower, damage / 2);
+    const { defence, shield } = this.players[sector.owner];
+    const onTower = Math.min(sector.tower, damage / 2 / might(shield));
     sector.tower -= onTower;
 
-    let left = damage - onTower;
-    ["army", "idle", "build", "research"].forEach((job) => {
-      const lost = Math.min(sector[job], left);
+    let left = damage - onTower * might(shield);
+    let killed = 0;
+    ["army", "idle", "build", "mine", "research"].forEach((job) => {
+      const toughness =
+        job === "army" ? this.guard(sector) : might(defence - 1);
+      const lost = Math.min(sector[job], left / toughness);
+      if (job === "army" && lost > 0) {
+        sector.power -= (sector.power * lost) / sector.army;
+      }
       sector[job] -= lost;
-      left -= lost;
+      left -= lost * toughness;
+      killed += lost;
     });
-    return damage - onTower - left;
+    return killed;
   }
 
   islandBonus() {
@@ -364,7 +708,7 @@ export default class World {
     this.owned(rival.id).forEach((sector) => {
       if (sector.sieges.length) {
         // Everyone defends.
-        JOBS.slice(0, 2).forEach((job) => this.assign(sector, job, -99));
+        JOBS.slice(0, 3).forEach((job) => this.assign(sector, job, -99));
         this.assign(sector, "army", 99);
         return;
       }
@@ -372,6 +716,20 @@ export default class World {
       this.giveJobs(rival, sector);
       this.march(rival, sector);
     });
+    this.useMissile(rival);
+  }
+
+  chooseProject(rival) {
+    const open = DESIGNS.filter((kind) => !this.hasDesigned(rival, kind));
+    const { first } = LEADERS[rival.leader];
+    // The nuclear epoch is a race for the missile and the deterrent.
+    const wanted = rival.epoch === NUCLEAR ? "weapon" : first;
+    if (open.length) {
+      rival.project =
+        open.includes(wanted) && this.random() < 0.7
+          ? wanted
+          : open[Math.floor(this.random() * open.length)];
+    }
   }
 
   giveJobs(rival, sector) {
@@ -379,11 +737,16 @@ export default class World {
     if (sector.idle < 10) {
       return;
     }
+    const character = LEADERS[rival.leader];
     // Rivals become more warlike as time passes, so no island lasts forever.
-    const war = Math.min(0.25 + this.time / 500, 0.6);
+    const war = Math.min((0.22 + this.time / 500) * character.war, 0.6);
+    const short = rival.minerals < 30 + rival.epoch * 8;
     const wanted = {
-      research: rival.epoch < LAST_EPOCH ? men * 0.28 : 0,
-      build: sector.tower < this.maxTower(sector) ? men * 0.1 : 0,
+      research: DESIGNS.some((kind) => !this.hasDesigned(rival, kind))
+        ? men * 0.26
+        : 0,
+      mine: short && sector.deposit > 0 ? men * 0.13 * character.mine : 0,
+      build: sector.tower < this.maxTower(sector) ? men * 0.08 : 0,
       army: men * war,
     };
     JOBS.forEach((job) => {
@@ -409,19 +772,19 @@ export default class World {
       return;
     }
 
-    const strength = (other) =>
-      (other.army * HIT +
-        (this.men(other) - other.army) * CIVILIAN_HIT +
-        other.tower * TOWER_HIT) *
-      this.edge(other.owner, rival.id);
-    const enemies = sector.neighbours
-      .filter(({ owner }) => owner !== null && owner !== rival.id)
-      .sort((a, b) => strength(a) - strength(b));
+    const enemies = this.sectors
+      .filter(
+        (other) =>
+          other.owner !== null &&
+          other.owner !== rival.id &&
+          this.canSend(sector, other)
+      )
+      .sort((a, b) => this.resistance(a) - this.resistance(b));
 
     if (enemies.length) {
-      const force = sector.army * HIT;
+      const force = sector.power * HIT;
       const boldness = 1.6 - Math.min(this.time / 300, 1.1);
-      if (sector.army >= 12 && force > strength(enemies[0]) * boldness) {
+      if (sector.army >= 12 && force > this.resistance(enemies[0]) * boldness) {
         this.send(sector, enemies[0]);
       }
     } else if (sector.army >= 12) {
@@ -430,6 +793,22 @@ export default class World {
       if (next) {
         this.send(sector, next);
       }
+    }
+  }
+
+  useMissile(rival) {
+    const [target] = this.sectors
+      .filter(
+        (sector) =>
+          this.canStrike(rival, sector) &&
+          this.players[sector.owner].defence < NUCLEAR
+      )
+      .sort((a, b) => this.men(b) - this.men(a));
+    const ready = rival.weapon >= NUCLEAR && this.time >= rival.nukeFrom;
+    rival.reserve = ready && target ? NUKE_COST : 0;
+    const [home] = this.owned(rival.id);
+    if (target && home) {
+      this.launch(rival, home, target);
     }
   }
 

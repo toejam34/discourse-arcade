@@ -12,10 +12,12 @@ The second is **Turbo Defence**: missiles fall on six cities, and you blow them
 up before they land. Click or tap to fire. It has its own soundtrack, which
 players can turn off separately from the other sounds.
 
-The third is **Turbo Epochs**, a strategy game: grow a tribe, research your way
-from the Stone Age to the Space Age, and take one island after another from
-your rivals. You watch each land up close, where the people, buildings and
-weapons change with every epoch. Big moments are announced aloud, in browsers that can speak.
+The third is **Turbo Epochs**, a strategy game in the style of the early 90s:
+pick one of four leaders, mine minerals, design weapons and defences, and fight
+your way through ten epochs, from rocks to flying saucers, one island after
+another. You watch each land up close, where the people, buildings and weapons
+change with every epoch. Big moments are announced aloud, in browsers that can
+play sound.
 
 ## Install
 
@@ -107,6 +109,12 @@ each message. They were made with the
 [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) text-to-speech model and
 given a slightly low-quality sound to suit the period. To use a real voice,
 record the same lines and save them as MP3 files under the same names.
+
+The pictures for Turbo Epochs are in `public/images/turbo-epochs`. They are
+original 3D models, made and rendered with Blender. A `-tint` picture marks the
+parts of its namesake that take the colour of a tribe. The rules of the game
+are in `lib/arcade/games/turbo-epochs/world.js`, apart from everything that
+draws.
 
 For a picture in the arcade, add an image to `public/images` and a
 `--my-game` rule next to the others in `arcade.scss`.

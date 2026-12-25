@@ -74,7 +74,7 @@ describe "Arcade" do
     expect(page).to have_css(".arcade-player__music .d-icon-music")
 
     files = Dir.children(File.expand_path("../../public/audio/turbo-epochs", __dir__))
-    expect(files.size).to eq(10)
+    expect(files.size).to eq(25)
     files.each do |file|
       get_status = <<~JS
         const done = arguments[arguments.length - 1];
