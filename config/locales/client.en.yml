@@ -62,7 +62,7 @@ en:
         epochs:
           name: "Epochs"
           description: "Lead a tribe through ten epochs, from sticks and stones to flying saucers, and conquer the islands."
-          controls: "Pick a leader, choose how many men to land and tap a land. Every epoch gives you 100 men for three islands. Idle men raise families; the others design, build, mine or fight. When a building is finished, its builders go back to idle. Mines can be built from 900 AD, factories from 1400 and laboratories from 1850. On every island your soldiers start with bare hands until you design a weapon. Any two designs take you to the next epoch. Arming men takes minerals. Hold + or − to move men faster. Keys: arrows to pick a land, 1 to 5 to give jobs, Q, W, E, R and T to take men off them, X to rest everyone, D to change the design, space then an arrow to send the army, F for missiles and alliances, S for the speed, P to pause."
+          controls: "Pick a leader, choose how many men to land and tap a land. Every epoch gives you 100 men for three islands. Idle men raise families; the others design, build, mine or fight. When a building is finished, its builders go back to idle. Mines can be built from 900 AD, factories from 1400 and laboratories from 1850. On every island your soldiers start with bare hands until you design a weapon. Any two designs take you to the next epoch. Arming men takes minerals. Hold + or − to move men faster. Keys: arrows to pick a land, 1 to 5 to give jobs, Q, W, E, R and T to take men off them, X to rest everyone, D to change the design, space then an arrow to send the army, F for missiles and alliances, A to accept an alliance, S for the speed, P to pause."
           stages: "Islands"
           stage_names:
             "1": "Avalanche"
@@ -100,19 +100,95 @@ en:
               scarletta:
                 name: "Scarletta"
                 about: "Strikes first"
-                cry: "Let them burn!"
+                cry:
+                  "0": "Let them burn!"
+                  "1": "Light the torches!"
+                propose:
+                  "0": "Do you want to be on my team?"
+                  "1": "Fight beside me, or fry with them."
+                accept:
+                  "0": "Fine. Try to keep up."
+                  "1": "All right. But I go first."
+                refuse:
+                  "0": "No way!"
+                  "1": "I'd rather eat coal."
+                  "2": "You? Don't make me laugh."
+                taunt:
+                  "0": "Is that all you've got?"
+                  "1": "Pathetic. I hadn't even warmed up."
+                  "2": "Run home, little spark."
+                beaten:
+                  "0": "This isn't over!"
+                  "1": "You'll smell smoke again!"
               maximus:
                 name: "Maximus"
                 about: "Builds strong towers"
-                cry: "Victory will be mine!"
+                cry:
+                  "0": "Victory will be mine!"
+                  "1": "Bring me an empire!"
+                propose:
+                  "0": "You may join me. It is an honour."
+                  "1": "Come on my team. I insist."
+                accept:
+                  "0": "Very well. You may carry my shield."
+                  "1": "Granted. Do not make me regret it."
+                refuse:
+                  "0": "Certainly not!"
+                  "1": "An emperor does not share."
+                  "2": "Request denied!"
+                taunt:
+                  "0": "Kneel. It saves time."
+                  "1": "Pathetic. My horse fights better."
+                  "2": "History will forget you by lunchtime."
+                beaten:
+                  "0": "Impossible! I had a statue ordered!"
+                  "1": "The empire will remember this!"
               jinx:
                 name: "Jinx"
                 about: "Nobody knows"
-                cry: "Let's have some fun!"
+                cry:
+                  "0": "Let's have some fun!"
+                  "1": "Ooh, what does this button do?"
+                propose:
+                  "0": "Want to be on my team? I've got biscuits!"
+                  "1": "Join me! It'll be hilarious!"
+                accept:
+                  "0": "Yes! Best friends! Until Tuesday!"
+                  "1": "Ooh, go on then!"
+                refuse:
+                  "0": "Nope, nope, nope!"
+                  "1": "No! Wait. No. Still no!"
+                  "2": "Can't. I'm washing my cannon."
+                taunt:
+                  "0": "Missed me! Missed me!"
+                  "1": "Whoopsie! Was that yours?"
+                  "2": "Pathetic! Do it again!"
+                beaten:
+                  "0": "Best of three?"
+                  "1": "I was winning! In my head!"
               goldbeard:
                 name: "Goldbeard"
                 about: "Digs deep"
-                cry: "Gold and glory!"
+                cry:
+                  "0": "Gold and glory!"
+                  "1": "Shovels up! We dig at dawn!"
+                propose:
+                  "0": "Join me, and we split it. Mostly my way."
+                  "1": "Come on my team. Bring a shovel."
+                accept:
+                  "0": "Aye, you've got a deal!"
+                  "1": "Done! Shake on it, and count your fingers."
+                refuse:
+                  "0": "Not for all the gold in the world!"
+                  "1": "No deal! Off my mountain!"
+                  "2": "Ha! I've seen better offers in a dustbin."
+                taunt:
+                  "0": "I'll have your boots as well!"
+                  "1": "Pathetic! My granny digs harder!"
+                  "2": "Finders keepers!"
+                beaten:
+                  "0": "Me gold! Not me gold!"
+                  "1": "I'll dig me way back, you'll see!"
             land: "Land here"
             men_to_land: "Men to land"
             men_left: "Kept back: %{count}"
@@ -132,6 +208,7 @@ en:
             missile_wait: "Next missile in %{seconds} s"
             choose_strike: "Now pick a target"
             offer: "Offer an alliance"
+            accept: "Join %{name}"
             arms:
               "-1": "Unarmed"
               "0": "Rock"
@@ -214,30 +291,204 @@ en:
               "8": "1980 AD"
               "9": "2001 AD"
             says:
-              epoch: "We have reached a new epoch!"
-              behind: "A rival has reached a new epoch!"
-              settled: "New land is ours."
-              attacked: "We are under attack!"
-              crumbling: "Our tower is crumbling!"
-              repelled: "We have beaten them off!"
-              captured: "Their land has fallen!"
-              lost: "We have lost a land."
-              victory: "The island is ours!"
-              defeat: "Our tribe is no more."
-              weapon: "We have designed a new weapon!"
-              defence: "We have designed a new defence!"
-              shield: "Our tower can be made stronger!"
-              mine: "Our mine is ready!"
-              factory: "Our factory is ready!"
-              lab: "Our laboratory is ready!"
-              exhausted: "This mine is empty."
-              allied: "We have an alliance!"
-              refused: "They refuse!"
-              broken: "The alliance is over!"
-              incoming: "Missile incoming!"
-              nuked: "We have lost a whole land."
-              struck: "Direct hit!"
-              deterred: "The missile was stopped!"
+              weapon:
+                "0": "We have designed a new weapon!"
+                "1": "The design's ready!"
+                "2": "The design is finished!"
+                "3": "Something new, and it hurts!"
+                "4": "Research complete. Do point it that way."
+                "5": "It works! We tested it on the neighbours."
+                "6": "New weapon ready. Nobody ask about the first test."
+                "7": "Hot off the drawing board!"
+              defence:
+                "0": "We have designed a new defence!"
+                "1": "The design's ready!"
+                "2": "Defence design finished. Let them come."
+                "3": "Research complete. We shall sleep much better."
+                "4": "Our plans are done. Hide behind this!"
+                "5": "It passed every test, and so did I."
+              shield:
+                "0": "Our tower can be made stronger!"
+                "1": "The tower plans are finished!"
+                "2": "Research complete. The walls just got serious."
+                "3": "New walls designed. Mind the wet paint."
+                "4": "The design's ready. Now it needs builders."
+              epoch:
+                "0": "We have reached a new epoch!"
+                "1": "We've advanced a tech level!"
+                "2": "A new epoch! Throw away the old textbooks."
+                "3": "Progress! The future has arrived early."
+                "4": "Welcome to a brand new age!"
+                "5": "Eureka! We have entered a new epoch!"
+              behind:
+                "0": "A rival has reached a new epoch!"
+                "1": "A rival is ahead of us. How embarrassing."
+                "2": "They have better science than we do!"
+                "3": "The enemy has advanced a tech level!"
+              lab:
+                "0": "Our laboratory is ready!"
+                "1": "The laboratory is open. Please touch nothing."
+                "2": "The lab is finished. That smell is quite normal."
+              mine:
+                "0": "Our mine is ready!"
+                "1": "The mine is finished. Send down the lads!"
+                "2": "The pit is open. Mind your head."
+              low:
+                "0": "We're running out of elements!"
+                "1": "We're running out of elements. No, not elephants. Elements!"
+                "2": "The pit is nearly empty!"
+              exhausted:
+                "0": "This mine is empty."
+                "1": "That's your lot. The mine has run dry."
+                "2": "Nothing left down here but worms."
+              mine_lost:
+                "0": "The mine's destroyed!"
+                "1": "They've taken the mine!"
+              factory:
+                "0": "Our factory is ready!"
+                "1": "The factory is finished. Clocking on!"
+                "2": "The machines are running. Lovely noise!"
+              produced:
+                "0": "Production run completed!"
+                "1": "That's the whole order done!"
+                "2": "Everyone is armed. Tea break!"
+              factory_lost:
+                "0": "The factory's been destroyed!"
+                "1": "They've flattened the factory!"
+              lab_lost:
+                "0": "The laboratory's been destroyed!"
+                "1": "The lab is gone, and all my notes with it!"
+              settled:
+                "0": "New land is ours!"
+                "1": "We've settled a new sector!"
+                "2": "Flag planted. This is ours now."
+              captured:
+                "0": "We've conquered the sector!"
+                "1": "Their land has fallen!"
+                "2": "Sector captured! Wipe your feet, lads."
+                "3": "They ran like rabbits!"
+              struck:
+                "0": "Direct hit!"
+                "1": "Target destroyed!"
+                "2": "Right on the nose!"
+              victory:
+                "0": "We've won!"
+                "1": "The island is ours!"
+                "2": "Victory! Every last sector is ours!"
+                "3": "That's the lot of them! We've won!"
+              attacked:
+                "0": "We are under attack!"
+                "1": "Enemy at the gates!"
+                "2": "They're coming over the wall!"
+                "3": "Attack! Everybody up!"
+              crumbling:
+                "0": "Our tower is crumbling!"
+                "1": "Tower critical! Do something!"
+                "2": "The walls won't take much more!"
+              repelled:
+                "0": "We have beaten them off!"
+                "1": "They're running away!"
+                "2": "And don't come back!"
+              lost:
+                "0": "We have lost a land."
+                "1": "We've lost the sector!"
+                "2": "They've taken our land!"
+              incoming:
+                "0": "Missile incoming!"
+                "1": "Take cover! Missile incoming!"
+              nuked:
+                "0": "We've been nuked!"
+                "1": "We've been nuked. The whole sector is gone."
+              deterred:
+                "0": "The missile was stopped!"
+                "1": "Missile shot down. Not today!"
+              defeat:
+                "0": "Our tribe is no more."
+                "1": "That was the last of us."
+                "2": "It's all over. We've lost."
+              broken:
+                "0": "The alliance is over!"
+                "1": "Your ally has torn up the treaty."
+                "2": "So much for friendship. The alliance is off."
+              pause:
+                "0": "Please hold. Your war is important to us."
+                "1": "You are on hold. Nobody is dying at the moment."
+                "2": "One moment, please. I'll tell the armies to wait."
+            own:
+              scarletta:
+                weapon:
+                  "0": "Sharper, faster and slightly on fire!"
+                  "1": "Finished! It burns beautifully."
+                epoch:
+                  "0": "A new epoch, and so much more to burn!"
+                captured:
+                  "0": "Burnt to a crisp, and it's all ours!"
+                victory:
+                  "0": "Nothing left but ashes. We've won!"
+              maximus:
+                weapon:
+                  "0": "The design is complete. The empire is pleased."
+                  "1": "Finished, precisely on schedule."
+                epoch:
+                  "0": "A new epoch dawns upon the empire!"
+                captured:
+                  "0": "The empire grows by one more sector."
+                victory:
+                  "0": "The island is conquered. Prepare the parade!"
+              jinx:
+                weapon:
+                  "0": "Ta-da! No idea how it works!"
+                  "1": "Finished! It only exploded twice!"
+                epoch:
+                  "0": "Ooh, a shiny new epoch! Can I press that?"
+                captured:
+                  "0": "Yoink! That's our sector now!"
+                victory:
+                  "0": "We won! Really? Yes, we won!"
+              goldbeard:
+                weapon:
+                  "0": "She's a beauty, and worth every nugget!"
+                  "1": "Built to last, and paid for in full."
+                epoch:
+                  "0": "A new epoch! And think of the profits!"
+                captured:
+                  "0": "That sector's going straight in the vault!"
+                victory:
+                  "0": "The island's ours, and all the gold under it!"
+            made:
+              weapon:
+                "0": "It's a rock. We're all very proud."
+                "1": "The slingshot is ready. Mind the windows."
+                "2": "The pike is ready. Long, pointy, simple."
+                "3": "The longbow is ready. Fingers clear, please."
+                "4": "The catapult is ready. Who wants to go first?"
+                "5": "The cannon is ready. Cover your ears."
+                "6": "The biplane is ready. It has nearly stopped shaking."
+                "7": "The jet fighter is ready. Hold on to your hat."
+                "8": "The nuclear missile is ready. Nobody lean on anything."
+                "9": "The flying saucer is ready. We are not alone now."
+              defence:
+                "0": "The stick is ready. Yes, a stick."
+                "1": "The spear is ready. Hold the blunt end."
+                "2": "The bow is ready. Aim for the loud ones."
+                "3": "The boiling oil is ready. Not for chips."
+                "4": "The crossbow is ready, and it's rather cross."
+                "5": "The musket is ready. Keep your powder dry."
+                "6": "The machine gun is ready. Keep your heads down."
+                "7": "The bazooka is ready. Stand well back."
+                "8": "The deterrent is ready. Now nobody move."
+                "9": "The laser turret is ready. Do not look into it."
+              shield:
+                "0": "Hide walls. Warm, but they do smell."
+                "1": "The palisade is ready. Watch for splinters."
+                "2": "Stone walls. At last, no more draughts!"
+                "3": "The battlements are ready. Lovely view."
+                "4": "Thicker walls. Now nobody can hear us."
+                "5": "Iron plates. Please don't lick them."
+                "6": "Concrete. Ugly, but it works."
+                "7": "The radar is ready. We can see them sneeze."
+                "8": "The bunker is ready. Bring a good book."
+                "9": "The force field is ready. Stop poking it."
         breakers:
           name: "Breakers"
           description: "One starfighter against an alien empire. Break through five of its worlds, grab the crystals and trade them for bigger guns."

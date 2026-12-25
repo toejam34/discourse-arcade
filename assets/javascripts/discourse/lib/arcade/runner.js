@@ -127,6 +127,11 @@ export default class Runner {
     this.#lastTime = null;
     this.onPauseChange?.(paused);
     if (paused) {
+      // Not when the player went to another window.
+      if (!document.hidden && document.hasFocus()) {
+        this.game.onPause?.();
+        this.#draw();
+      }
       cancelAnimationFrame(this.#frame);
     } else {
       this.#schedule();

@@ -354,6 +354,77 @@ module("Discourse Arcade | Unit | epochs", function () {
     assert.true(world.canSend(home, target));
   });
 
+  test("a rival's own offer is always accepted while it stands", function (assert) {
+    const { world, events } = newWorld({ island: 8 });
+    withoutRivals(world);
+    const [player, rival] = world.players;
+    // Enough to refuse anybody else, but not to keep a rival from asking.
+    world.random = () => 0;
+    world.considerOffer(rival);
+    assert.deepEqual(events, ["offered"]);
+    world.random = () => 0.99;
+    player.offerFrom = Infinity;
+    assert.true(world.canOffer(player, rival));
+    assert.true(world.offerAlliance(player, rival));
+    assert.strictEqual(player.ally, rival.id);
+    assert.deepEqual(events, ["offered", "allied"]);
+  });
+
+  test("the player can accept an offer from any land", function (assert) {
+    const game = newGame();
+    game.startIsland(8);
+    withoutRivals(game.world);
+    const rival = game.world.players[1];
+    assert.strictEqual(game.suitor, undefined);
+    rival.offersUntil = game.world.time + 5;
+    press(game, "accept");
+    assert.strictEqual(game.player.ally, rival.id);
+    assert.strictEqual(game.message.leader, rival.leader);
+  });
+
+  test("a leader answers after the others have spoken", function (assert) {
+    const spoken = [];
+    const game = new Epochs({
+      width: 960,
+      height: 640,
+      random: seededRandom(1),
+      sound: {
+        speak: (words, file, { after }) => spoken.push([file, after]),
+        prepare() {},
+        tone() {},
+        noise() {},
+      },
+    });
+    game.pickLeader(2);
+    game.phase = "play";
+    assert.true(spoken.pop()[0].includes("/jinx/leader-cry-"));
+
+    const { leader } = game.world.players[1];
+    game.say("defeat");
+    game.answerWith("taunt", 1);
+    assert.true(spoken.pop()[0].includes("/jinx/defeat-"));
+    for (let i = 0; i < 150; i++) {
+      step(game);
+    }
+    const [file, after] = spoken.at(-1);
+    assert.true(file.includes(`/${LEADERS[leader].key}/leader-taunt-`));
+    assert.true(after);
+  });
+
+  test("reports when the ore runs low, and when an army is armed", function (assert) {
+    const { world, events, home } = newWorld();
+    withoutRivals(world);
+    Object.assign(world.players[PLAYER], { weapons: [5], minerals: 500 });
+    Object.assign(home, { deposit: 20.2, ore: 100, produced: 0 });
+    home.built.mine = 1;
+    home.built.factory = 1;
+    world.assign(home, "mine", 1);
+    world.assign(home, "make", 8);
+    world.assign(home, "army", 10);
+    run(world, 12);
+    assert.deepEqual(events.toSorted(), ["low", "produced"]);
+  });
+
   test("better weapons beat greater numbers", function (assert) {
     const battle = (level) => {
       const { world } = newWorld();

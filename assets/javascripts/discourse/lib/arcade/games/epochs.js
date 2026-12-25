@@ -3,6 +3,7 @@ import { recordedSong } from "../songs/recorded.js";
 import { art, drawFrame, makeCanvas, preload, SHEETS } from "./epochs/art.js";
 import Scene, { preloadLands } from "./epochs/scene.js";
 import { MACHINES, POSES } from "./epochs/soldiers.js";
+import Voices from "./epochs/voices.js";
 import World, {
   armedMen,
   BUILDINGS,
@@ -32,7 +33,12 @@ const HOLD_QUICKENS = 0.88;
 const MESSAGE_SECONDS = 3.5;
 const TALK_SECONDS = 1.8;
 const ISLAND_SECONDS = 4;
-const ENDING_SECONDS = 3;
+const ENDING_SECONDS = 5;
+// A leader who answers or taunts waits for the others to finish, and does not
+// always feel like it.
+const ANSWER_AFTER = 2.2;
+const TAUNT_CHANCE = 0.4;
+const BUILDING_LOST_CHANCE = 0.65;
 const ALARM_EVERY = 12;
 // Nobody has to choose: the game goes on by itself after a while.
 const CHOOSE_LEADER_SECONDS = 25;
@@ -97,35 +103,11 @@ const WEAPONS = [
       }),
   },
 ];
-const RECORDINGS = [
-  "epoch",
-  "behind",
-  "settled",
-  "attacked",
-  "crumbling",
-  "repelled",
-  "captured",
-  "lost",
-  "victory",
-  "defeat",
-  ...DESIGNS,
-  "exhausted",
-  "allied",
-  "refused",
-  "broken",
-  "incoming",
-  "mine",
-  "factory",
-  "lab",
-  "nuked",
-  "struck",
-  "deterred",
-];
 const ALARMS = ["attacked", "incoming"];
 const FONT = "'Barlow Condensed', system-ui, sans-serif";
 
-function recording(event) {
-  return `/plugins/discourse-arcade/audio/epochs/${event}.mp3`;
+function recording(file) {
+  return `/plugins/discourse-arcade/audio/epochs/${file}.mp3`;
 }
 
 function text(key, options) {
@@ -170,6 +152,7 @@ export default class Epochs {
     KeyS: "speed",
     Space: "send",
     KeyF: "special",
+    KeyA: "accept",
   };
 
   static size({ portrait }) {
@@ -195,9 +178,11 @@ export default class Epochs {
     this.stagesWon = [];
     this.speed = 1;
     this.menLeft = MEN_PER_EPOCH;
-    sound?.prepare(
-      [...RECORDINGS, ...LEADERS.map(({ key }) => key)].map(recording)
-    );
+    // Not the random numbers of the game itself: what people say must not change
+    // how it goes.
+    this.voices = new Voices();
+    this.speaker = PLAYER;
+    this.answer = null;
 
     // A close-up of the selected land fills most of the screen. The island and
     // the orders sit beside it, or below it on a phone.
@@ -276,11 +261,12 @@ export default class Epochs {
       return this.landButtons;
     }
     if (!this.canCommand) {
-      return [this.speedButton, ...this.offerButton];
+      return [this.speedButton, ...this.acceptButton, ...this.offerButton];
     }
 
     return [
       this.speedButton,
+      ...this.acceptButton,
       ...this.rows.flatMap((row) =>
         this.stepper(row, this.selected[row.job] < 1, this.selected.idle < 1)
       ),
@@ -354,6 +340,34 @@ export default class Epochs {
         ...this.specialAt,
         alarm: true,
         off: !ready,
+      },
+    ];
+  }
+
+  // The rival whose own offer still stands, if any.
+  get suitor() {
+    const { world, player } = this;
+    return world.players.find(
+      (rival) =>
+        world.time < rival.offersUntil && world.canOffer(player, rival)
+    );
+  }
+
+  get acceptButton() {
+    const { suitor, view } = this;
+    if (!suitor) {
+      return [];
+    }
+    const { key } = LEADERS[suitor.leader];
+    return [
+      {
+        action: "accept",
+        label: text("accept", { name: text(`leaders.${key}.name`) }),
+        x: view.x + view.width / 2 - 125,
+        y: view.y + 60,
+        width: 250,
+        height: 46,
+        strong: true,
       },
     ];
   }
@@ -432,7 +446,7 @@ export default class Epochs {
       island,
       random: this.random,
       leader: this.choosing ?? 0,
-      onEvent: (event) => this.announce(event),
+      onEvent: (event, about) => this.announce(event, about),
     });
     this.scene = new Scene({
       ...(this.portrait
@@ -481,6 +495,10 @@ export default class Epochs {
 
   step(dt, { pressed, held = pressed, taps = [], down = false }) {
     this.time += dt;
+    if (this.answer && this.time >= this.answer.at) {
+      const { mood, id } = this.answer;
+      this.leaderSays(mood, id, { after: true });
+    }
 
     if (this.endingIn !== null) {
       this.endingIn -= dt;
@@ -513,6 +531,7 @@ export default class Epochs {
     this.stepClash(dt);
     if (this.preloaded !== this.player.epoch) {
       this.preloadEpoch();
+      this.prepareVoices();
     }
 
     if (this.world.lost) {
@@ -526,6 +545,12 @@ export default class Epochs {
         this.nextIslandIn = ISLAND_SECONDS;
       }
       this.say("defeat");
+      const winner = this.world.players.find(({ id }) =>
+        this.world.isAlive(id)
+      );
+      if (winner) {
+        this.answerWith("taunt", winner.id);
+      }
     } else if (this.world.won) {
       this.finishIsland();
     }
@@ -603,9 +628,8 @@ export default class Epochs {
     this.choosing = index;
     this.startIsland(1);
     this.phase = "land";
-    const { key } = LEADERS[index];
-    this.talkUntil = this.time + TALK_SECONDS;
-    this.sound?.speak(text(`leaders.${key}.cry`), recording(key));
+    this.leaderSays("cry", PLAYER);
+    this.prepareVoices();
   }
 
   landHere() {
@@ -688,7 +712,7 @@ export default class Epochs {
 
   // --- messages ---
 
-  announce(event) {
+  announce(event, { rival, building } = {}) {
     if (ALARMS.includes(event)) {
       if (event === "attacked" && this.time < this.quietUntil) {
         return;
@@ -700,14 +724,70 @@ export default class Epochs {
     } else if (["lost", "captured", "nuked", "struck"].includes(event)) {
       this.sound?.noise({ seconds: 1.1, frequency: 420, volume: 0.26 });
     }
-    this.say(event);
+
+    if (event === "offered") {
+      this.leaderSays("propose", rival);
+    } else if (event === "allied" || event === "refused") {
+      this.leaderSays(event === "allied" ? "accept" : "refuse", rival);
+    } else if (event === "lost" && building) {
+      const named = Math.random() < BUILDING_LOST_CHANCE;
+      this.say(named ? `${building}_lost` : "lost");
+    } else {
+      this.say(event);
+    }
+
+    if (event === "captured" && !this.world.isAlive(rival)) {
+      this.answerWith("beaten", rival);
+    } else if (
+      ["attacked", "lost"].includes(event) &&
+      Math.random() < TAUNT_CHANCE
+    ) {
+      this.answerWith("taunt", rival);
+    }
   }
 
+  // The staff of the player's leader report something.
   say(event) {
-    const words = text(`says.${event}`);
-    this.message = { text: words, until: this.time + MESSAGE_SECONDS };
+    const { key } = LEADERS[this.player.leader];
+    this.utter(this.voices.staff(event, key, this.player[event]), PLAYER);
+  }
+
+  // Fetches what the staff could say next, so that they never speak too late.
+  prepareVoices() {
+    const { leader, epoch } = this.player;
+    const files = this.voices.coming(LEADERS[leader].key, epoch);
+    this.sound?.prepare(files.map(recording));
+  }
+
+  // One of the leaders speaks: the player's own or a rival.
+  leaderSays(mood, id, options) {
+    const { leader } = this.world.players[id];
+    const line = this.voices.leader(mood, LEADERS[leader].key);
+    this.utter(line, id, { ...options, leader });
+  }
+
+  answerWith(mood, id) {
+    this.answer = { mood, id, at: this.time + ANSWER_AFTER };
+  }
+
+  utter({ text: key, file }, id, { leader = null, after = false } = {}) {
+    const words = text(key);
+    this.answer = null;
+    this.message = {
+      text: words,
+      until: this.time + MESSAGE_SECONDS,
+      leader,
+    };
+    this.speaker = id;
     this.talkUntil = this.time + TALK_SECONDS;
-    this.sound?.speak(words, recording(event));
+    this.sound?.speak(words, recording(file), { after });
+  }
+
+  // While the game is paused.
+  onPause() {
+    if (this.phase === "play") {
+      this.say("pause");
+    }
   }
 
   tap(point) {
@@ -773,6 +853,10 @@ export default class Epochs {
     } else if (this.phase === "land") {
       if (action === "send") {
         this.landHere();
+      }
+    } else if (action === "accept") {
+      if (this.suitor) {
+        world.offerAlliance(this.player, this.suitor);
       }
     } else if (action === "speed") {
       this.speed = (this.speed % SPEEDS) + 1;
@@ -1253,17 +1337,25 @@ export default class Epochs {
     });
     this.drawStrength(context, middle, y + 12);
 
-    const landing = this.phase === "land";
-    if (landing || (this.message && this.time < this.message.until)) {
+    const message = this.time < this.message?.until ? this.message : null;
+    const words =
+      message?.text ?? (this.phase === "land" ? text("choose_land") : null);
+    if (words) {
       const top = (this.portrait ? y + this.view.height : this.cards.y) - 46;
-      const words = landing ? text("choose_land") : this.message.text;
       this.plate(context, x + 12, top, width - 24, 38);
-      this.write(context, words, middle, top + 20, {
+      const { leader = null } = message ?? {};
+      const face = leader === null ? 0 : 72;
+      this.write(context, words, middle + face / 2, top + 20, {
         align: "center",
         size: 25,
-        colour: COLOURS.accent,
-        limit: width - 60,
+        colour: face ? TRIBES[leader].light : COLOURS.accent,
+        limit: width - 60 - face,
       });
+      if (face) {
+        const box = { x: x + 16, y: top - 42, width: 72, height: 78 };
+        const talking = this.time < this.talkUntil;
+        this.portraitOf(context, leader, box, talking);
+      }
     }
     if (this.bonus && this.nextIslandIn !== null) {
       const top = y + this.view.height / 2 - 80;
@@ -1392,7 +1484,7 @@ export default class Epochs {
     // The panel shows whoever lives in the selected land.
     const shown = selected.owner ?? PLAYER;
     const { leader, epoch } = world.players[shown];
-    const talking = this.time < this.talkUntil && shown === PLAYER;
+    const talking = this.time < this.talkUntil && shown === this.speaker;
     this.portraitOf(context, leader, face, talking);
 
     const left = x + 76;

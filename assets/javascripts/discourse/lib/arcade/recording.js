@@ -1,3 +1,6 @@
+// How much of the music is left while someone speaks.
+const DUCKED = 0.45;
+
 // A soundtrack that was recorded rather than synthesised. It answers to the
 // same calls as Music. The part between loopStart and loopEnd repeats.
 export default class Recording {
@@ -61,6 +64,19 @@ export default class Recording {
     this.#source.stop();
     this.#gain.disconnect();
     this.#source = null;
+  }
+
+  // Makes room for a voice that speaks for so many seconds.
+  duck(seconds) {
+    const { gain } = this.#gain ?? {};
+    if (!this.#source) {
+      return;
+    }
+    const { volume = 0.6 } = this.song;
+    const now = this.#context.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(volume * DUCKED, now, 0.04);
+    gain.setTargetAtTime(volume, now + seconds, 0.25);
   }
 
   // Music plans its notes ahead; a recording needs no planning.

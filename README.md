@@ -113,11 +113,13 @@ The soundtracks are original pieces. Their drums are real recordings
 from [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums),
 which are in the public domain (CC0). Everything else in them is synthesised.
 
-The voice clips for Epochs are in `public/audio/epochs`, one for
-each message. They were made with the
+The voice clips for Epochs are in `public/audio/epochs`, in a folder for each of
+the four factions, whose staff all have their own voices. They were made with the
 [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) text-to-speech model and
-given a slightly low-quality sound to suit the period. To use a real voice,
-record the same lines and save them as MP3 files under the same names.
+given a slightly low-quality sound to suit the period. The words are in
+`config/locales/client.en.yml`, and `lib/arcade/games/epochs/voices.js` says how
+many lines there are for each event. To use a real voice, record the same lines
+and save them as MP3 files under the same names.
 
 The pictures for Epochs and Breakers are in `public/images`. They are
 original 3D models, made and rendered with Blender. A `-tint` picture marks the

@@ -16,6 +16,7 @@ export default class Sound {
   #recordings = new Map();
   #voice = null;
   #wanted = null;
+  #next = null;
 
   constructor({ muted = false, musicOn = true } = {}) {
     this.muted = muted;
@@ -101,11 +102,19 @@ export default class Sound {
   // Says something aloud. The recordings are in English, so in any other
   // language the browser's own voice reads the translated words. Not every
   // browser has one, so games must show the same words on screen.
-  speak(words, recording = null) {
+  //
+  // It interrupts whoever is speaking, unless it has to come after that.
+  speak(words, recording = null, { after = false } = {}) {
     if (this.muted) {
       return;
     }
-    this.hush();
+    if (after && this.#wanted) {
+      this.#next = [words, recording];
+      return;
+    }
+    if (!after) {
+      this.hush();
+    }
 
     if (recording && I18n.currentLocale().startsWith("en")) {
       this.#playRecording(recording);
@@ -134,6 +143,7 @@ export default class Sound {
     this.#voice?.stop();
     this.#voice = null;
     this.#wanted = null;
+    this.#next = null;
     if (this.#hasSpoken) {
       window.speechSynthesis.cancel();
       this.#hasSpoken = false;
@@ -173,14 +183,32 @@ export default class Sound {
       // Decoding uses up the data it is given.
       const buffer = await this.#ready()?.decodeAudioData(data.slice(0));
       const context = this.#ready();
-      if (!buffer || !context || this.#wanted !== recording) {
+      if (this.#wanted !== recording) {
         return;
       }
-      this.#voice = context.createBufferSource();
-      this.#voice.buffer = buffer;
-      this.#voice.connect(context.destination);
-      this.#voice.start();
+      if (!buffer || !context) {
+        this.hush();
+        return;
+      }
+      const voice = context.createBufferSource();
+      voice.buffer = buffer;
+      voice.connect(context.destination);
+      voice.onended = () => {
+        if (this.#voice === voice) {
+          const next = this.#next;
+          this.hush();
+          if (next) {
+            this.speak(...next);
+          }
+        }
+      };
+      voice.start();
+      this.#voice = voice;
+      this.#music?.duck?.(buffer.duration);
     } catch (error) {
+      if (this.#wanted === recording) {
+        this.hush();
+      }
       // eslint-disable-next-line no-console
       console.warn("Arcade could not play a recording", error);
     }

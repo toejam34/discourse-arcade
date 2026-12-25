@@ -61,6 +61,13 @@ const NUKE_SECONDS = 4;
 const NUKE_EVERY = 40;
 const ALLIANCE_SECONDS = 90;
 const OFFER_EVERY = 15;
+// Now and then a rival offers an alliance himself, and waits for an answer.
+const OFFER_CHANCE = 0.012;
+const OFFER_SECONDS = 15;
+// Running low: this much of the ore is left.
+const LOW = 0.2;
+// A factory reports once it has armed so many men.
+const BATCH = 8;
 
 const POINTS = {
   epoch: 200,
@@ -143,6 +150,8 @@ function withoutOldest(arms, count) {
 }
 
 export default class World {
+  // onEvent gets the name of an event and, where it matters, which rival it is
+  // about, or which building.
   constructor({ island, random, onEvent, leader = 0, men = START_MEN }) {
     this.island = island;
     this.random = random;
@@ -179,6 +188,8 @@ export default class World {
       ally: null,
       allyUntil: 0,
       offerFrom: 0,
+      // Until when his own offer to the player stands.
+      offersUntil: 0,
       nukeFrom: 0,
       // Minerals kept back for a missile.
       reserve: 0,
@@ -237,9 +248,11 @@ export default class World {
       arms: {},
       tower: 0,
       deposit: Math.round(250 + this.random() * 300),
+      produced: 0,
       sieges: [],
     }));
     sectors.forEach((sector) => {
+      sector.ore = sector.deposit;
       sector.neighbours = sectors.filter((other) => adjacent(sector, other));
     });
     return sectors;
@@ -412,7 +425,7 @@ export default class World {
       player.id !== other.id &&
       player.ally === null &&
       other.ally === null &&
-      this.time >= player.offerFrom &&
+      (this.time >= player.offerFrom || this.time < other.offersUntil) &&
       this.players.filter(({ id }) => this.isAlive(id)).length > 2
     );
   }
@@ -493,13 +506,37 @@ export default class World {
     return true;
   }
 
+  // A rival who is not fighting the player may want to fight beside him.
+  considerOffer(rival) {
+    const player = this.players[PLAYER];
+    const fighting = this.sectors.some(({ owner, sieges }) =>
+      sieges.some(
+        (siege) =>
+          (owner === PLAYER && siege.owner === rival.id) ||
+          (owner === rival.id && siege.owner === PLAYER)
+      )
+    );
+    if (
+      !fighting &&
+      this.canOffer(rival, player) &&
+      this.players.every(({ offersUntil }) => this.time >= offersUntil) &&
+      this.random() < OFFER_CHANCE
+    ) {
+      rival.offerFrom = this.time + OFFER_EVERY * 4;
+      rival.offersUntil = this.time + OFFER_SECONDS;
+      this.onEvent("offered", { rival: rival.id });
+    }
+  }
+
   offerAlliance(player, other) {
     if (!this.canOffer(player, other)) {
       return false;
     }
     player.offerFrom = this.time + OFFER_EVERY;
-    if (this.random() >= LEADERS[other.leader].friendly) {
-      this.onEvent("refused");
+    const agreed = this.time < other.offersUntil;
+    other.offersUntil = 0;
+    if (!agreed && this.random() >= LEADERS[other.leader].friendly) {
+      this.onEvent("refused", { rival: other.id });
       return false;
     }
     [
@@ -509,7 +546,7 @@ export default class World {
       a.ally = b.id;
       a.allyUntil = this.time + ALLIANCE_SECONDS;
     });
-    this.onEvent("allied");
+    this.onEvent("allied", { rival: other.id });
 
     // Allies stop fighting: the besiegers go home.
     this.sectors.forEach((sector) => {
@@ -568,10 +605,16 @@ export default class World {
       sector.mine * MINE_RATE * player.pace * dt
     );
     if (dug > 0) {
+      const low = sector.ore * LOW;
+      const wasLow = sector.deposit <= low;
       sector.deposit -= dug;
-      if (sector.deposit <= 0 && sector.owner === PLAYER) {
-        this.rest(sector, "mine");
-        this.onEvent("exhausted");
+      if (sector.owner === PLAYER) {
+        if (sector.deposit <= 0) {
+          this.rest(sector, "mine");
+          this.onEvent("exhausted");
+        } else if (!wasLow && sector.deposit <= low) {
+          this.onEvent("low");
+        }
       }
     }
     player.minerals += dug + SURFACE_RATE * player.pace * dt;
@@ -645,6 +688,14 @@ export default class World {
       { [level]: made }
     );
     player.minerals -= made * price;
+
+    if (level >= FACTORY_WEAPONS && sector.owner === PLAYER) {
+      sector.produced += made;
+      if (missing - made <= 0.001 && sector.produced >= BATCH) {
+        sector.produced = 0;
+        this.onEvent("produced");
+      }
+    }
   }
 
   stepPlayer(player) {
@@ -784,7 +835,7 @@ export default class World {
         to.sieges.push({ owner, men, arms });
       }
       if (to.owner === PLAYER) {
-        this.onEvent("attacked");
+        this.onEvent("attacked", { rival: owner });
       }
     }
   }
@@ -850,13 +901,16 @@ export default class World {
       }
 
       if (siege.men > 0.5 && this.men(sector) < 0.5) {
+        const building = Object.keys(BUILDINGS).findLast((name) =>
+          this.has(sector, name)
+        );
         this.take(sector, siege.owner, siege.men, siege.arms);
         siege.men = 0;
         if (siege.owner === PLAYER) {
           this.points += POINTS.capture;
-          this.onEvent("captured");
+          this.onEvent("captured", { rival: defender });
         } else if (defender === PLAYER) {
-          this.onEvent("lost");
+          this.onEvent("lost", { rival: siege.owner, building });
         }
       }
     }
@@ -925,6 +979,7 @@ export default class World {
       this.march(rival, sector);
     });
     this.useMissile(rival);
+    this.considerOffer(rival);
   }
 
   chooseProject(rival) {

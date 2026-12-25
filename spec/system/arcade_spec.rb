@@ -74,15 +74,29 @@ describe "Arcade" do
     expect(page).to have_css(".arcade-player[data-phase='playing']")
     expect(page).to have_css(".arcade-player__music .d-icon-music")
 
-    files = Dir.children(File.expand_path("../../public/audio/epochs", __dir__))
-    expect(files.size).to eq(28)
-    files.each do |file|
-      get_status = <<~JS
-        const done = arguments[arguments.length - 1];
-        fetch("/plugins/discourse-arcade/audio/epochs/#{file}").then((r) => done(r.status));
-      JS
-      expect(page.evaluate_async_script(get_status)).to eq(200)
+    root = File.expand_path("../..", __dir__)
+    ui =
+      YAML.load_file("#{root}/config/locales/client.en.yml").dig(*%w[en js arcade games epochs ui])
+    names = ->(texts, infix) do
+      texts.flat_map { |name, lines| lines.keys.map { |index| "#{name}-#{infix}#{index}" } }
     end
+    files =
+      ui["leaders"].flat_map do |leader, texts|
+        [
+          *names.call(ui["says"], ""),
+          *names.call(ui["own"][leader], "own-"),
+          *names.call(ui["made"], "made-"),
+          *names.call(texts.except("name", "about"), "").map { |name| "leader-#{name}" },
+        ].map { |name| "#{leader}/#{name}.mp3" }
+      end
+    folder = "#{root}/public/audio/epochs"
+    expect(Dir.glob("**/*.mp3", base: folder)).to match_array(files)
+
+    get_status = <<~JS
+      const done = arguments[arguments.length - 1];
+      fetch("/plugins/discourse-arcade/audio/epochs/#{files.first}").then((r) => done(r.status));
+    JS
+    expect(page.evaluate_async_script(get_status)).to eq(200)
   end
 
   it "plays Breakers with its own soundtrack" do
