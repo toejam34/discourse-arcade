@@ -139,9 +139,42 @@ module("Discourse Arcade | Unit | epochs", function () {
 
     player.epoch = 5;
     assert.false(world.canDesignIn(home), "needs a laboratory");
-    run(world, 12);
+    world.assign(home, "build", 20);
+    run(world, 6);
+    assert.deepEqual(events, ["mine", "factory"]);
+    world.assign(home, "build", 20);
+    run(world, 6);
     assert.deepEqual(events, ["mine", "factory", "lab"]);
     assert.true(world.canDesignIn(home));
+  });
+
+  test("whoever finishes a building goes back to idle", function (assert) {
+    const { world, home } = newWorld();
+    withoutRivals(world);
+    world.players[PLAYER].epoch = 4;
+    world.assign(home, "build", 15);
+    world.assign(home, "army", 3);
+    run(world, 1);
+    assert.strictEqual(home.build, 15, "still at work");
+    run(world, 6);
+    assert.true(world.has(home, "mine"));
+    assert.strictEqual(home.build, 0);
+    assert.strictEqual(home.army, 3, "the others keep their jobs");
+    assert.strictEqual(home.built.factory, 0, "nobody starts the next one");
+  });
+
+  test("whoever repairs a tower goes back to idle, unless there is a siege", function (assert) {
+    const { world, home } = newWorld();
+    withoutRivals(world);
+    const repair = () => {
+      home.tower = world.maxTower(home) - 0.1;
+      world.assign(home, "build", 5);
+      world.construct(home, world.players[PLAYER], 1);
+      return home.build;
+    };
+    assert.strictEqual(repair(), 0);
+    home.sieges.push({ owner: 1, men: 5, arms: {} });
+    assert.strictEqual(repair(), 5);
   });
 
   test("miners dig up minerals until the mine is empty", function (assert) {
@@ -156,6 +189,7 @@ module("Discourse Arcade | Unit | epochs", function () {
     assert.strictEqual(home.deposit, 0);
     assert.true(player.minerals >= before + 20);
     assert.deepEqual(events, ["exhausted"]);
+    assert.strictEqual(home.mine, 0, "the miners go back to idle");
   });
 
   test("big weapons are made in a factory", function (assert) {

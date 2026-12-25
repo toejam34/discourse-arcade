@@ -448,6 +448,12 @@ export default class World {
     return moved;
   }
 
+  // The work is done, so the player's men wait for new orders. Rivals give their
+  // own men something else to do.
+  rest(sector, job) {
+    this.assign(sector, job, -sector[job]);
+  }
+
   design(player, kind) {
     if (this.hasDesigned(player, kind)) {
       return false;
@@ -564,6 +570,7 @@ export default class World {
     if (dug > 0) {
       sector.deposit -= dug;
       if (sector.deposit <= 0 && sector.owner === PLAYER) {
+        this.rest(sector, "mine");
         this.onEvent("exhausted");
       }
     }
@@ -575,8 +582,8 @@ export default class World {
     }
   }
 
-  // Builders put up new buildings first. After that, or in a siege, they repair
-  // the tower.
+  // Builders put up new buildings first. If there are none, or in a siege, they
+  // repair the tower.
   construct(sector, player, dt) {
     const name = sector.sieges.length ? null : this.nextBuilding(sector);
     if (name) {
@@ -586,6 +593,7 @@ export default class World {
           (sector.build * player.pace * dt) / BUILDINGS[name].work
       );
       if (this.has(sector, name) && sector.owner === PLAYER) {
+        this.rest(sector, "build");
         this.onEvent(name);
       }
     } else if (sector.tower < this.maxTower(sector)) {
@@ -593,6 +601,14 @@ export default class World {
         this.maxTower(sector),
         sector.tower + sector.build * 0.12 * dt
       );
+      // In a siege the next hit is on its way.
+      if (
+        sector.tower >= this.maxTower(sector) &&
+        !sector.sieges.length &&
+        sector.owner === PLAYER
+      ) {
+        this.rest(sector, "build");
+      }
     }
   }
 

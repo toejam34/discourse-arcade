@@ -62,7 +62,7 @@ en:
         epochs:
           name: "Epochs"
           description: "Lead a tribe through ten epochs, from sticks and stones to flying saucers, and conquer the islands."
-          controls: "Pick a leader, choose how many men to land and tap a land. Every epoch gives you 100 men for three islands. Idle men raise families; the others design, build, mine or fight. Mines can be built from 900 AD, factories from 1400 and laboratories from 1850. On every island your soldiers start with bare hands until you design a weapon. Any two designs take you to the next epoch. Arming men takes minerals. Hold + or − to move men faster. Keys: arrows to pick a land, 1 to 5 to give jobs, Q, W, E, R and T to take men off them, X to rest everyone, D to change the design, space then an arrow to send the army, F for missiles and alliances, S for the speed, P to pause."
+          controls: "Pick a leader, choose how many men to land and tap a land. Every epoch gives you 100 men for three islands. Idle men raise families; the others design, build, mine or fight. When a building is finished, its builders go back to idle. Mines can be built from 900 AD, factories from 1400 and laboratories from 1850. On every island your soldiers start with bare hands until you design a weapon. Any two designs take you to the next epoch. Arming men takes minerals. Hold + or − to move men faster. Keys: arrows to pick a land, 1 to 5 to give jobs, Q, W, E, R and T to take men off them, X to rest everyone, D to change the design, space then an arrow to send the army, F for missiles and alliances, S for the speed, P to pause."
           stages: "Islands"
           stage_names:
             "1": "Avalanche"
