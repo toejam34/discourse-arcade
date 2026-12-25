@@ -1,0 +1,132 @@
+import { art, drawFrame } from "./art.js";
+import { drawGlow } from "./glow.js";
+import { CELL, LEVELS } from "./levels.js";
+
+// What the player flies past, from the back to the front: stars, two layers of
+// wreckage that drift by more slowly, and the walls.
+const SPACE = [
+  ["#04060d", "#101420"],
+  ["#090404", "#200c08"],
+  ["#02090b", "#06201f"],
+  ["#030904", "#0c1c10"],
+  ["#05040f", "#150d2c"],
+];
+const LAMPS = ["255 130 50", "255 100 30", "70 255 200", "255 210 90", "200 70 255"];
+const STARS = Array.from({ length: 90 }, (_, index) => ({
+  x: (index * 0.6180339) % 1,
+  y: (index * 0.7548776) % 1,
+  size: index % 9 === 0 ? 2.4 : index % 3 === 0 ? 1.6 : 1,
+  speed: 0.12 + (index % 3) * 0.09,
+}));
+const WALL_SIZE = 0.475;
+const BREAKABLE_SIZE = 0.54;
+// Where the pictures of things that stick out of a wall are on its sheet.
+const TO_RIGHT = 10;
+const TO_LEFT = 11;
+
+function askew(row, column) {
+  return ((row * 7 + column * 13) % 11) - 5;
+}
+
+function drawLayer(context, name, moved, { width, height }) {
+  const picture = art(name);
+  if (!picture) {
+    return;
+  }
+  const tall = (picture.height / picture.width) * width;
+  for (let y = (moved % tall) - tall; y < height; y += tall) {
+    context.drawImage(picture, 0, y, width, tall + 0.5);
+  }
+}
+
+export function drawSpace(context, { level, floor, time, width, height }) {
+  const place = level % LEVELS;
+  const [top, bottom] = SPACE[place];
+  const sky = context.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, top);
+  sky.addColorStop(1, bottom);
+  context.fillStyle = sky;
+  context.fillRect(0, 0, width, height);
+
+  context.fillStyle = "#dfe8ff";
+  STARS.forEach(({ x, y, size, speed }, index) => {
+    context.globalAlpha = 0.45 + 0.3 * Math.sin(time * 2 + index);
+    const at = (y * height + floor * speed) % height;
+    context.fillRect(x * width, at, size, size);
+  });
+  context.globalAlpha = 1;
+
+  drawLayer(context, `back${place}`, floor * 0.5, { width, height });
+  drawLayer(context, `near${place}`, floor * 1.05, { width, height });
+}
+
+export function drawWalls(context, game) {
+  const { rows, scroll, level, time, height } = game;
+  const place = level % LEVELS;
+  const name = `walls${place}`;
+  const first = Math.max(Math.floor(scroll / CELL) - 1, 0);
+  const last = Math.ceil((scroll + height) / CELL);
+  const cells = [];
+  for (let row = last; row >= first; row--) {
+    rows[row]?.forEach((cell, column) => {
+      if (cell) {
+        cells.push({
+          cell,
+          // Pieces sit a little askew, which hides that they lie on a grid.
+          x: (column + 0.5) * CELL + (cell.health ? 0 : askew(row, column)),
+          y:
+            game.rowY(row) +
+            CELL / 2 +
+            (cell.health ? 0 : askew(column + 3, row)),
+          // The free side of a wall, if something may stick out there.
+          openRight: column < 3 && !rows[row][column + 1],
+          openLeft: column > 4 && !rows[row][column - 1],
+        });
+      }
+    });
+  }
+  const frame = (kind) => ({ column: kind % 4, row: Math.floor(kind / 4) });
+  const draw = ({ cell, x, y }, shadow) =>
+    drawFrame(context, name, {
+      ...frame(cell.kind),
+      x,
+      y,
+      size: cell.health === undefined ? WALL_SIZE : BREAKABLE_SIZE,
+      shadow,
+    });
+
+  cells.forEach((item) => draw(item, 14));
+  cells
+    .filter(({ cell }) => cell.health === undefined && cell.kind % 3 === 0)
+    .forEach(({ x, y, openLeft, openRight }) => {
+      if (openRight || openLeft) {
+        const side = openRight ? 1 : -1;
+        drawFrame(context, name, {
+          ...frame(openRight ? TO_RIGHT : TO_LEFT),
+          x: x + side * 42,
+          y,
+          size: 0.42,
+        });
+        drawGlow(context, {
+          x: x + side * 68,
+          y,
+          radius: 24,
+          colour: LAMPS[place],
+          alpha: 0.4 + 0.2 * Math.sin(time * 3 + y * 0.01),
+        });
+      }
+    });
+  cells.forEach((item) => draw(item, 0));
+  // A pulse of light shows what can be broken.
+  cells
+    .filter(({ cell }) => cell.health !== undefined)
+    .forEach(({ x, y }) =>
+      drawGlow(context, {
+        x,
+        y,
+        radius: 56,
+        colour: LAMPS[place],
+        alpha: 0.35 + 0.25 * Math.sin(time * 5),
+      })
+    );
+}

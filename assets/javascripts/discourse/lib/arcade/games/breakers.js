@@ -3,15 +3,16 @@ import { recordedSong } from "../songs/recorded.js";
 import { art, drawFrame, preload } from "./breakers/art.js";
 import { drawFoe, spawn, stepFoe } from "./breakers/foes.js";
 import { isFull, priceOf, resaleOf, STOCK } from "./breakers/garage.js";
+import { drawGlow, drawWave } from "./breakers/glow.js";
 import Guardian from "./breakers/guardians.js";
 import {
-  BREAKABLE,
   CELL,
   HALFWAY,
   LEVEL_ROWS,
   LEVELS,
   makeLevel,
 } from "./breakers/levels.js";
+import { drawSpace, drawWalls } from "./breakers/scenery.js";
 
 // Breakers: fly a breakdown truck through five places that are overrun by
 // rogue scrapyard machines. Wrecks leave bolts behind, to spend in the garage.
@@ -21,7 +22,10 @@ const BACKWARDS = 90;
 const MOST_BACK = 240;
 const SHIP_SPEED = 270;
 const ENGINE_SPEED = 370;
-const SHIP_RADIUS = 17;
+const SHIP_RADIUS = 19;
+// The scale of the picture of the ship, and of what is bolted onto it.
+const SHIP_SIZE = 0.39;
+const KIT_SIZE = 0.3;
 const START_SHIPS = 3;
 const ARMOUR = 100;
 const PLATING = 60;
@@ -36,7 +40,7 @@ const SHOT_SPEED = 720;
 const TWIN_GAP = 0.3;
 const ROCKET_GAP = 0.85;
 const OVERCHARGE_SECONDS = 10;
-const SAW_REACH = 62;
+const SAW_REACH = 74;
 const SAW_DAMAGE = 9;
 
 const HURT = { shot: 12, touch: 20, scrape: 14, arm: 24 };
@@ -51,9 +55,10 @@ const MOST_TIMES = 5;
 const GUARDIAN_POINTS = 2_000;
 const HALFWAY_POINTS = 1_000;
 const CLEAR_POINTS = 1_500;
-const MOST_SPARKS = 260;
+const MOST_SPARKS = 320;
 const FONT = "'Barlow Condensed', system-ui, sans-serif";
 const CARGO = ["overcharge", "repair", "plates", "part"];
+const CARGO_LIGHTS = ["255 190 40", "60 255 140", "70 170 255", "255 80 60"];
 const PARTS = ["side", "tail", "rockets", "saw", "twin", "nose"];
 const COLOURS = {
   yellow: "#ffd400",
@@ -79,6 +84,50 @@ function isHeadingFor({ x, y, dx, dy }, spot) {
   const ahead = ((spot.x - x) * dx + (spot.y - y) * dy) / speed;
   const beside = ((spot.x - x) * dy - (spot.y - y) * dx) / speed;
   return ahead > 0 && Math.abs(beside) < spot.radius;
+}
+
+// How everything in the garage looks on its shelf.
+const PICTURES = {
+  nose: { row: 12, column: 0, size: 0.4 },
+  side: { row: 12, column: 0, size: 0.38, turn: Math.PI / 2 },
+  tail: { row: 12, column: 0, size: 0.38, turn: Math.PI },
+  twin: { row: 12, column: 1, size: 0.34 },
+  rockets: { row: 12, column: 4, size: 0.34 },
+  saw: { row: 12, column: 3, size: 0.28 },
+  engine: { row: 10, column: 0, size: 0.32 },
+  magnet: { sheet: "limbs", column: 2, size: 0.3 },
+  plating: { row: 10, column: 2, size: 0.32 },
+  repair: { row: 10, column: 1, size: 0.32 },
+  spare: { sheet: "ship", column: 2, size: 0.21 },
+};
+
+// A riveted plate of metal to write on.
+function drawPlate(context, { x, y, width, height, chosen, strong }) {
+  const metal = context.createLinearGradient(0, y, 0, y + height);
+  const [light, dark] = strong
+    ? ["#c08a08", "#5a3c02"]
+    : chosen
+      ? ["#4a5f86", "#1b2438"]
+      : ["#38404e", "#12161e"];
+  metal.addColorStop(0, light);
+  metal.addColorStop(1, dark);
+  context.fillStyle = metal;
+  context.fillRect(x, y, width, height);
+  context.fillStyle = "rgb(255 255 255 / 28%)";
+  context.fillRect(x, y, width, 2);
+  context.fillStyle = "rgb(0 0 0 / 55%)";
+  context.fillRect(x, y + height - 3, width, 3);
+  context.fillStyle = "rgb(220 230 245 / 55%)";
+  [x + 6, x + width - 9].forEach((left) =>
+    [y + 6, y + height - 10].forEach((top) =>
+      context.fillRect(left, top, 3, 3)
+    )
+  );
+  if (chosen) {
+    context.strokeStyle = COLOURS.yellow;
+    context.lineWidth = 3;
+    context.strokeRect(x, y, width, height);
+  }
 }
 
 export default class Breakers {
@@ -122,9 +171,10 @@ export default class Breakers {
     this.levelStart = 0;
     this.floor = 0;
     this.sparks = [];
+    this.shake = 0;
     this.endingIn = null;
     this.message = null;
-    preload(["ship", "foes", "limbs", "blocks", "fire", "dot"]);
+    preload(["ship", "foes", "limbs", "fire", "dot"]);
     this.startLevel(0);
     this.spawnShip();
   }
@@ -193,7 +243,13 @@ export default class Breakers {
     this.crates = [];
     this.levelStart = this.score;
     const place = level % LEVELS;
-    preload([`floor${place}`, "boss5", `boss${place}`]);
+    preload([
+      `walls${place}`,
+      `back${place}`,
+      `near${place}`,
+      "boss5",
+      `boss${place}`,
+    ]);
     this.say(levelName(level), text("level", { number: level + 1 }));
   }
 
@@ -221,8 +277,12 @@ export default class Breakers {
     this.stepGuardian(dt);
     this.stepShots(dt);
     this.stepCoins(dt);
+    this.shake = Math.max(this.shake - dt * 1.6, 0);
     this.sparks = this.sparks.filter((spark) => {
       spark.age += dt;
+      if (spark.age < 0) {
+        return true;
+      }
       spark.x += (spark.dx ?? 0) * dt;
       spark.y += (spark.dy ?? 0) * dt;
       return spark.age < spark.life;
@@ -277,7 +337,7 @@ export default class Breakers {
       this.guardian = new Guardian({
         level: this.level % LEVELS,
         halfway,
-        toughness: 1 + this.level * 0.25,
+        toughness: 1 + this.level * 0.3,
         width: this.width,
       });
       this.say(text("warning"), text(`guardians.${this.guardian.index}`));
@@ -357,6 +417,8 @@ export default class Breakers {
 
     const wanted = Math.max(-2, Math.min(2, (dx / dt / speed) * 2));
     ship.lean += (wanted - ship.lean) * Math.min(dt * 9, 1);
+    const push = Math.max(-1, Math.min(1, -dy / dt / speed));
+    ship.thrust = (ship.thrust ?? 0) * 0.85 + push * 0.15;
     this.moveShip(dx, dy, dt);
 
     // Guns fire on their own when steering with a finger or the mouse.
@@ -367,10 +429,10 @@ export default class Breakers {
       this.stepSaw(dt);
     }
     if (Math.floor(this.time * 30) !== Math.floor((this.time - dt) * 30)) {
-      [-21, 21].forEach((side) =>
+      [-25, 25].forEach((side) =>
         this.spark({
           x: ship.x + side,
-          y: ship.y + 24,
+          y: ship.y + 52,
           dx: this.random() * 20 - 10,
           dy: 140,
           life: 0.22,
@@ -384,7 +446,7 @@ export default class Breakers {
   // Blocks push the ship out of the way, and scrape off some armour.
   moveShip(dx, dy, dt) {
     const { ship } = this;
-    ship.x = Math.min(Math.max(ship.x + dx, 26), this.width - 26);
+    ship.x = Math.min(Math.max(ship.x + dx, 38), this.width - 38);
     ship.y = Math.min(Math.max(ship.y + dy, 40), this.height - 34);
 
     let touched = false;
@@ -476,16 +538,16 @@ export default class Breakers {
     if (this.fireIn <= 0) {
       this.fireIn = charged ? FIRE_GAP * 0.55 : FIRE_GAP;
       const nose = fitted.nose ?? 0;
-      shot(0, -30, 0, { damage: 1 + nose * 0.7, size: 1 + nose * 0.45 });
+      shot(0, -44, 0, { damage: 1 + nose * 0.7, size: 1 + nose * 0.45 });
       if (charged) {
-        [-0.3, -0.15, 0.15, 0.3].forEach((angle) => shot(0, -24, angle));
+        [-0.3, -0.15, 0.15, 0.3].forEach((angle) => shot(0, -38, angle));
       }
       if (fitted.side) {
-        shot(-28, 0, -Math.PI / 2);
-        shot(28, 0, Math.PI / 2);
+        shot(-46, 4, -Math.PI / 2);
+        shot(46, 4, Math.PI / 2);
       }
       if (fitted.tail) {
-        shot(0, 30, Math.PI);
+        shot(0, 50, Math.PI);
       }
       this.sound?.tone({
         from: 900 - nose * 160,
@@ -497,14 +559,14 @@ export default class Breakers {
     }
     if (fitted.twin && this.twinIn <= 0) {
       this.twinIn = TWIN_GAP;
-      [-22, 22].forEach((x) =>
-        shot(x, -12, 0, { damage: 2, size: 1.5, colour: "255 110 60" })
+      [-20, 20].forEach((x) =>
+        shot(x, -30, 0, { damage: 2, size: 1.5, colour: "255 110 60" })
       );
     }
     if (fitted.rockets && this.rocketIn <= 0) {
       this.rocketIn = ROCKET_GAP;
       [-1, 1].forEach((side) =>
-        shot(side * 26, 4, side * 0.6, { damage: 3, rocket: true })
+        shot(side * 44, 0, side * 0.6, { damage: 3, rocket: true })
       );
       this.sound?.noise({ seconds: 0.18, frequency: 1200, volume: 0.05 });
     }
@@ -994,6 +1056,19 @@ export default class Breakers {
 
   explode(x, y, size, wait = 0) {
     this.sparks.push({ age: -wait, x, y, life: 0.6, blast: size });
+    this.shake = Math.min(this.shake + (size > 1 ? size * 0.25 : 0), 0.9);
+    for (let i = 0; i < 5 * size; i++) {
+      this.spark({
+        age: -wait,
+        x,
+        y,
+        dx: (this.random() - 0.5) * 380,
+        dy: (this.random() - 0.5) * 380,
+        life: 0.6 + this.random() * 0.5,
+        shard: 3 + this.random() * 6,
+        turn: this.random() * 6,
+      });
+    }
     for (let i = 0; i < 9 * size; i++) {
       this.spark({
         x,
@@ -1016,11 +1091,19 @@ export default class Breakers {
 
   draw(context) {
     const { width, height } = this;
-    context.fillStyle = "#0b0d12";
+    context.fillStyle = "#000000";
     context.fillRect(0, 0, width, height);
     context.imageSmoothingQuality = "high";
-    this.drawFloor(context);
-    this.drawBlocks(context);
+    context.save();
+    if (this.shake > 0) {
+      const far = Math.min(this.shake * 12, 7);
+      context.translate(
+        Math.sin(this.time * 71) * far,
+        Math.cos(this.time * 83) * far
+      );
+    }
+    drawSpace(context, this);
+    drawWalls(context, this);
 
     const grounded = this.foes.filter((foe) => foe.grounded);
     const flying = this.foes.filter((foe) => !foe.grounded);
@@ -1036,6 +1119,7 @@ export default class Breakers {
     this.drawShip(context);
     this.drawSparks(context);
     this.enemyShots.forEach((shot) => this.drawEnemyShot(context, shot));
+    context.restore();
     this.drawStatus(context);
     if (this.garage) {
       this.drawGarage(context);
@@ -1044,65 +1128,13 @@ export default class Breakers {
     }
   }
 
-  drawFloor(context) {
-    const floor = art(`floor${this.level % LEVELS}`);
-    if (!floor) {
-      return;
-    }
-    const tall = (floor.height / floor.width) * this.width;
-    let y = (this.floor % tall) - tall;
-    while (y < this.height) {
-      context.drawImage(floor, 0, y, this.width, tall + 1);
-      y += tall;
-    }
-  }
-
-  drawBlocks(context) {
-    const blocks = art("blocks");
-    const first = Math.max(Math.floor(this.scroll / CELL) - 1, 0);
-    const last = Math.ceil((this.scroll + this.height) / CELL);
-    const cells = [];
-    for (let row = first; row <= last; row++) {
-      this.rows[row]?.forEach((cell, column) => {
-        if (cell) {
-          cells.push({ cell, x: column * CELL, y: this.rowY(row) });
-        }
-      });
-    }
-    context.fillStyle = "rgb(0 0 0 / 42%)";
-    cells.forEach(({ x, y }) => context.fillRect(x + 16, y + 20, CELL, CELL));
-    if (!blocks) {
-      return;
-    }
-    const size = CELL * 2;
-    cells.forEach(({ cell, x, y }) => {
-      context.drawImage(
-        blocks,
-        cell.kind * size,
-        (this.level % LEVELS) * size,
-        size,
-        size,
-        x,
-        y,
-        CELL,
-        CELL
-      );
-      if (cell.kind === BREAKABLE) {
-        // Cracks that glow show that it can be broken.
-        context.strokeStyle = `rgb(255 200 60 / ${35 + 25 * Math.sin(this.time * 5)}%)`;
-        context.lineWidth = 3;
-        context.strokeRect(x + 5, y + 5, CELL - 10, CELL - 10);
-      }
-    });
-  }
-
   drawShip(context, shadow = 0) {
     const { ship, fitted } = this;
     if (!ship || (ship.safeFor > 0 && Math.floor(this.time * 14) % 2)) {
       return;
     }
     const { x, y } = ship;
-    const part = (column, dx, dy, turn = 0, size = 0.42) =>
+    const part = (column, dx, dy, { turn = 0, size = KIT_SIZE } = {}) =>
       drawFrame(context, "foes", {
         row: 12,
         column,
@@ -1112,86 +1144,95 @@ export default class Breakers {
         size,
         shadow,
       });
+    if (!shadow) {
+      this.drawFlames(context);
+    }
     if (fitted.side) {
-      part(0, -22, 4, -Math.PI / 2);
-      part(0, 22, 4, Math.PI / 2);
+      part(0, -30, 4, { turn: -Math.PI / 2 });
+      part(0, 30, 4, { turn: Math.PI / 2 });
     }
     if (fitted.tail) {
-      part(0, 0, 24, Math.PI);
+      part(0, 0, 32, { turn: Math.PI });
     }
     if (fitted.rockets) {
-      part(2, -30, 6);
-      part(2, 30, 6);
+      part(4, -44, 6);
+      part(4, 44, 6);
     }
-    drawFrame(context, "ship", {
-      column: Math.round(ship.lean) + 2,
-      x,
-      y,
-      size: 0.52,
-      shadow,
-    });
+    const frame = { column: Math.round(ship.lean) + 2, x, y, size: SHIP_SIZE };
+    drawFrame(context, "ship", { ...frame, shadow });
     if (fitted.twin) {
-      part(1, -14, -4, 0, 0.36);
-      part(1, 14, -4, 0, 0.36);
+      part(1, -20, -10);
+      part(1, 20, -10);
     }
     if (fitted.nose) {
-      part(0, 0, -20, 0, 0.36 + fitted.nose * 0.08);
+      part(0, 0, -34, { size: KIT_SIZE + fitted.nose * 0.03 });
     }
     if (fitted.saw) {
       const { saw } = this;
-      part(3, saw.x - x, saw.y - y, this.time * 16, 0.4);
+      part(3, saw.x - x, saw.y - y, { turn: this.time * 16 });
+      if (!shadow) {
+        drawGlow(context, { ...saw, radius: 40, colour: "255 170 60" });
+      }
     }
     if (ship.hitFor > this.time && !shadow) {
       context.globalCompositeOperation = "lighter";
-      drawFrame(context, "ship", { column: 2, x, y, size: 0.52, alpha: 0.8 });
+      drawFrame(context, "ship", { ...frame, alpha: 0.9 });
       context.globalCompositeOperation = "source-over";
     }
   }
 
-  drawShot(context, { x, y, dx, dy, size, rocket, colour }) {
-    const angle = Math.atan2(dy, dx);
-    if (rocket) {
-      drawFrame(context, "foes", {
-        row: 12,
-        column: 2,
-        x,
-        y,
-        turn: angle + Math.PI / 2,
-        size: 0.36,
-      });
-      return;
-    }
-    const blue = this.overcharge > 0 ? "110 220 255" : "255 214 60";
-    const long = 11 * size;
-    const end = {
-      x: x - Math.cos(angle) * long,
-      y: y - Math.sin(angle) * long,
-    };
-    context.lineCap = "round";
-    [
-      [`rgb(${colour ?? blue} / 40%)`, 9 * size],
-      [`rgb(${colour ?? blue})`, 4.5 * size],
-      ["#ffffff", 1.8 * size],
-    ].forEach(([style, wide]) => {
-      context.strokeStyle = style;
-      context.lineWidth = wide;
-      context.beginPath();
-      context.moveTo(end.x, end.y);
-      context.lineTo(x, y);
-      context.stroke();
+  // Two jets, longer when flying up and shorter when braking.
+  drawFlames(context) {
+    const { x, y, thrust = 0 } = this.ship;
+    const flicker = 1 + 0.18 * Math.sin(this.time * 60);
+    const colour = this.overcharge > 0 ? "70 190 255" : "255 120 30";
+    const long = (2 + thrust * 0.7) * flicker;
+    [-25, 25].forEach((side) => {
+      const at = { x: x + side, y: y + 46 + thrust * 6 };
+      drawGlow(context, { ...at, radius: 15, long, colour });
+      drawGlow(context, { ...at, radius: 7, long, colour: "255 240 200" });
     });
   }
 
-  drawEnemyShot(context, { x, y }) {
-    const beat = 1 + 0.15 * Math.sin(this.time * 24);
+  drawShot(context, { x, y, dx, dy, size, rocket, colour, age }) {
+    const turn = Math.atan2(dy, dx) + Math.PI / 2;
+    if (rocket) {
+      drawFrame(context, "foes", { row: 12, column: 2, x, y, turn, size: 0.25 });
+      const behind = { x: x - dx * 0.035, y: y - dy * 0.035 };
+      drawGlow(context, { ...behind, radius: 18, colour: "255 150 50" });
+      return;
+    }
+    const tint = colour ?? (this.overcharge > 0 ? "60 180 255" : "255 170 30");
+    if (age < 0.04) {
+      drawGlow(context, { x, y, radius: 26 * size, colour: tint });
+    }
+    drawGlow(context, { x, y, radius: 13 * size, long: 2.2, turn, colour: tint });
+    context.save();
+    context.translate(x, y);
+    context.rotate(turn);
     [
-      ["rgb(255 40 90 / 35%)", 11 * beat],
-      ["#ff2f62", 7],
-      ["#ffe3ea", 3.4],
-    ].forEach(([style, radius]) => {
+      [`rgb(${tint})`, 3.6, 13],
+      ["#fffbe8", 1.9, 9],
+    ].forEach(([style, wide, long]) => {
       context.fillStyle = style;
       context.beginPath();
-      context.arc(x, y, radius, 0, Math.PI * 2);
+      context.ellipse(0, 0, wide * size, long * size, 0, 0, Math.PI * 2);
+      context.fill();
+    });
+    context.restore();
+  }
+
+  drawEnemyShot(context, { x, y }) {
+    const beat = 1 + 0.2 * Math.sin(this.time * 24);
+    drawGlow(context, { x, y, radius: 23 * beat, colour: "255 40 110" });
+    [
+      ["#d3104f", 8, 0],
+      ["#ff6a9c", 5.6, 1],
+      ["#ffffff", 2.6, 2],
+    ].forEach(([style, radius, up]) => {
+      context.fillStyle = style;
+      context.beginPath();
+      context.arc(x - up, y - up, radius, 0, Math.PI * 2);
       context.fill();
     });
   }
@@ -1200,42 +1241,80 @@ export default class Breakers {
     if (age > COIN_SECONDS - 2 && Math.floor(age * 10) % 2) {
       return;
     }
-    const column = Math.floor(age * 9) % 4;
-    drawFrame(context, "foes", { row: 11, column, x, y, size: 0.42 });
+    const column = Math.floor(age * 14) % 8;
+    drawFrame(context, "foes", { row: 11, column, x, y, size: 0.3 });
   }
 
   drawCrate(context, { x, y, kind }) {
-    context.fillStyle = `rgb(255 255 255 / ${14 + 8 * Math.sin(this.time * 6)}%)`;
-    context.beginPath();
-    context.arc(x, y, 30, 0, Math.PI * 2);
-    context.fill();
     const column = CARGO.indexOf(kind);
-    drawFrame(context, "foes", { row: 10, column, x, y, size: 0.55 });
+    const alpha = 0.7 + 0.3 * Math.sin(this.time * 6);
+    const colour = CARGO_LIGHTS[column];
+    drawGlow(context, { x, y, radius: 58, colour, alpha });
+    drawFrame(context, "foes", { row: 10, column, x, y, size: 0.43 });
+    drawGlow(context, { x, y, radius: 24, colour, alpha: alpha * 0.5 });
   }
 
   drawSparks(context) {
-    context.globalCompositeOperation = "lighter";
-    this.sparks.forEach(({ x, y, age, life, size, colour, blast }) => {
-      if (age < 0 || blast) {
-        return;
-      }
-      const share = 1 - age / life;
-      context.fillStyle = `rgb(${colour} / ${Math.round(share * 90)}%)`;
-      context.beginPath();
-      context.arc(x, y, (size * (0.4 + share * 0.6)) / 2, 0, Math.PI * 2);
-      context.fill();
+    const seen = this.sparks.filter(({ age }) => age >= 0);
+    seen
+      .filter(({ shard }) => shard)
+      .forEach((spark) => this.drawShard(context, spark));
+    seen
+      .filter(({ blast, shard }) => !blast && !shard)
+      .forEach(({ x, y, age, life, size, colour }) => {
+        const share = 1 - age / life;
+        const radius = size * (0.5 + share);
+        drawGlow(context, { x, y, radius, colour, alpha: share });
+      });
+    seen
+      .filter(({ blast }) => blast)
+      .forEach((spark) => this.drawBlast(context, spark));
+  }
+
+  drawBlast(context, { x, y, age, life, blast }) {
+    const share = age / life;
+    drawFrame(context, "fire", {
+      column: Math.min(Math.floor(share * 8), 7),
+      x,
+      y,
+      size: 0.62 * blast,
     });
-    context.globalCompositeOperation = "source-over";
-    this.sparks
-      .filter(({ blast, age }) => blast && age >= 0)
-      .forEach(({ x, y, age, life, blast }) =>
-        drawFrame(context, "fire", {
-          column: Math.min(Math.floor((age / life) * 8), 7),
-          x,
-          y,
-          size: 0.5 * blast,
-        })
-      );
+    drawGlow(context, {
+      x,
+      y,
+      radius: 95 * blast,
+      colour: "255 150 60",
+      alpha: (1 - share) ** 2,
+    });
+    drawWave(context, {
+      x,
+      y,
+      radius: 14 + 95 * blast * (1 - (1 - share) ** 2),
+      colour: "255 200 140",
+      alpha: (1 - share) * 0.5,
+      wide: 7 * (1 - share) + 1,
+    });
+  }
+
+  // A torn piece of metal, tumbling away.
+  drawShard(context, { x, y, age, life, shard, turn }) {
+    context.save();
+    context.globalAlpha = Math.min((1 - age / life) * 2, 1);
+    context.translate(x, y);
+    context.rotate(turn + age * 9);
+    context.scale(1, Math.abs(Math.cos(age * 8 + turn)) * 0.8 + 0.2);
+    context.beginPath();
+    context.moveTo(-shard, -shard * 0.5);
+    context.lineTo(shard * 0.7, -shard * 0.7);
+    context.lineTo(shard, shard * 0.4);
+    context.lineTo(-shard * 0.4, shard * 0.6);
+    context.closePath();
+    context.fillStyle = "#59636f";
+    context.fill();
+    context.strokeStyle = "#cbd6e2";
+    context.lineWidth = 1;
+    context.stroke();
+    context.restore();
   }
 
   write(
@@ -1258,16 +1337,12 @@ export default class Breakers {
 
   drawStatus(context) {
     const { width } = this;
-    const shade = context.createLinearGradient(0, 0, 0, 76);
-    shade.addColorStop(0, "rgb(5 7 12 / 75%)");
-    shade.addColorStop(1, "rgb(5 7 12 / 0%)");
-    context.fillStyle = shade;
-    context.fillRect(0, 0, width, 76);
+    drawPlate(context, { x: -6, y: -6, width: width + 12, height: 50 });
 
     const score = Math.floor(this.score).toLocaleString();
     this.write(context, score, 16, 24, { size: 32 });
     if (this.times > 1) {
-      this.write(context, `×${this.times}`, 16, 54, {
+      this.write(context, `×${this.times}`, 16, 66, {
         size: 24,
         colour: COLOURS.yellow,
       });
@@ -1281,20 +1356,26 @@ export default class Breakers {
     context.fillStyle =
       share > 0.5 ? "#4fd06f" : share > 0.25 ? "#ffb01f" : "#ff3f3f";
     context.fillRect(left, 16, wide * share, 12);
-    for (let i = 0; i < Math.min(this.ships - 1, 6); i++) {
+    context.fillStyle = "rgb(255 255 255 / 30%)";
+    context.fillRect(left, 16, wide * share, 4);
+    context.fillStyle = "rgb(5 7 12 / 80%)";
+    for (let notch = 1; notch < 10; notch++) {
+      context.fillRect(left + (wide / 10) * notch - 1, 16, 2, 12);
+    }
+    for (let i = 0; i < Math.min(this.ships - 1, 4); i++) {
       drawFrame(context, "ship", {
         column: 2,
-        x: left + 12 + i * 27,
-        y: 48,
-        size: 0.2,
+        x: left + wide + 20 + i * 21,
+        y: 22,
+        size: 0.1,
       });
     }
 
     drawFrame(context, "foes", {
       row: 11,
       x: width - 24,
-      y: 25,
-      size: 0.42,
+      y: 23,
+      size: 0.27,
     });
     this.write(context, String(this.bolts), width - 42, 25, {
       size: 28,
@@ -1367,6 +1448,7 @@ export default class Breakers {
       const poor = !full && this.bolts < price;
       this.drawShelf(context, box, {
         chosen: index === garage.chosen,
+        picture: PICTURES[thing.key],
         name: text(`stock.${thing.key}`),
         price: full ? text("sell", { price }) : text("buy", { price }),
         colour: full ? "#7fe8e0" : poor ? COLOURS.muted : COLOURS.yellow,
@@ -1389,17 +1471,16 @@ export default class Breakers {
   drawShelf(
     context,
     { x, y, width, height },
-    { chosen, name, price, colour, strong }
+    { chosen, name, price, colour, strong, picture }
   ) {
-    context.fillStyle = strong ? "#7a6400" : chosen ? "#26324a" : COLOURS.panel;
-    context.fillRect(x, y, width, height);
-    context.strokeStyle = chosen ? COLOURS.yellow : "#39435a";
-    context.lineWidth = chosen ? 3 : 1.5;
-    context.strokeRect(x, y, width, height);
+    drawPlate(context, { x, y, width, height, chosen, strong });
     const middle = y + height / 2;
     if (price) {
-      this.fit(context, name, x + 14, middle - 11, width - 28, { size: 24 });
-      this.write(context, price, x + 14, middle + 14, { size: 19, colour });
+      const { sheet = "foes", ...frame } = picture;
+      drawFrame(context, sheet, { ...frame, x: x + 34, y: middle });
+      const left = x + 66;
+      this.fit(context, name, left, middle - 11, width - 76, { size: 24 });
+      this.write(context, price, left, middle + 14, { size: 19, colour });
     } else {
       this.write(context, name, x + width / 2, middle, {
         size: 26,

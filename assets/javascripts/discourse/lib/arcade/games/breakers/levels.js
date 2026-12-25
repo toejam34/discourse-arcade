@@ -9,8 +9,8 @@ const HALF = 44;
 const OPEN_ROWS = 12;
 export const HALFWAY = HALF + OPEN_ROWS;
 export const LEVEL_ROWS = HALFWAY * 2;
-// The last kind of block breaks when it is shot.
-export const BREAKABLE = 3;
+// There are eight looks for a block. The two after those break when shot.
+const LOOKS = 8;
 const BREAKABLE_HEALTH = 3;
 
 // What can come at the player on each level. Later levels add to the list.
@@ -23,11 +23,11 @@ const FOES = [
 ];
 
 function block(random) {
-  return { kind: Math.floor(random() * BREAKABLE) };
+  return { kind: Math.floor(random() * LOOKS) };
 }
 
-function breakable() {
-  return { kind: BREAKABLE, health: BREAKABLE_HEALTH };
+function breakable(look) {
+  return { kind: LOOKS + (look % 2), health: BREAKABLE_HEALTH };
 }
 
 export function makeLevel(number, random) {
@@ -66,12 +66,12 @@ export function makeLevel(number, random) {
       if (level > 0 && random() < 0.3) {
         // A barrier that has to be shot to pieces.
         for (let column = left; column < COLUMNS - right; column++) {
-          row[column] = breakable();
+          row[column] = breakable(column);
         }
         quiet = 7;
       } else if (free >= 6 && random() < 0.6) {
         const column = left + 2 + Math.floor(random() * (free - 4));
-        row[column] = random() < 0.45 ? breakable() : block(random);
+        row[column] = random() < 0.45 ? breakable(index) : block(random);
         quiet = 3;
       }
     }

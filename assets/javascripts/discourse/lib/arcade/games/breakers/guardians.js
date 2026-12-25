@@ -1,17 +1,19 @@
 import { drawFrame } from "./art.js";
+import { drawGlow } from "./glow.js";
 
 // The large machines at the middle and the end of every level. They are
 // armoured, apart from a glowing core that shows now and then, or once other
 // parts are broken. Positions are relative to the middle of the machine.
-const SIZE = 0.65;
-// From the units that the machines were modelled in to those of the field.
-const UNIT = 10 * SIZE;
+const SIZE = 0.55;
+// The pixels on the sheets for every unit that the machines were modelled in.
+const PIXELS = 16;
 
 const CRANE = 5;
 const KINDS = [
   // The press: the core shows when the jaws open.
   {
     health: 66,
+    light: "255 90 40",
     core: { x: 0, y: 2.6, radius: 4.4 },
     body: [
       { x: -12, y: 2, radius: 8 },
@@ -29,6 +31,7 @@ const KINDS = [
   // The furnace: turns, and throws sparks to all sides.
   {
     health: 120,
+    light: "255 190 60",
     core: { x: 0, y: 0, radius: 4.6 },
     body: [{ x: 0, y: 0, radius: 15 }],
     closed: 3.6,
@@ -40,6 +43,7 @@ const KINDS = [
   // The pump: four valves have to be broken first.
   {
     health: 110,
+    light: "70 255 190",
     core: { x: 0, y: 0, radius: 5 },
     body: [{ x: 0, y: 0, radius: 9 }],
     valves: [
@@ -54,6 +58,7 @@ const KINDS = [
   // The harvester: charges down the field, and shows its core after that.
   {
     health: 150,
+    light: "190 255 60",
     core: { x: 0, y: -2.4, radius: 4.8 },
     body: [
       { x: -12, y: -2, radius: 8 },
@@ -71,6 +76,7 @@ const KINDS = [
   // The foreman: two long arms, and every way of shooting.
   {
     health: 210,
+    light: "255 60 210",
     core: { x: 0, y: 0, radius: 5.4 },
     body: [{ x: 0, y: 0, radius: 13 }],
     closed: 3.4,
@@ -84,6 +90,8 @@ const KINDS = [
   // The crane, halfway through every level.
   {
     health: 32,
+    size: 0.72,
+    light: "255 90 40",
     core: { x: 0, y: 0, radius: 4.4 },
     body: [{ x: 0, y: 0, radius: 9 }],
     closed: 2.6,
@@ -94,7 +102,17 @@ const KINDS = [
 ];
 const VALVE_HEALTH = 16;
 const SEGMENTS = 3;
-const SEGMENT = 52;
+// Where a machine catches fire as it gets weaker.
+const FIRES = [
+  { x: 6, y: -6 },
+  { x: -8, y: 3 },
+  { x: 9, y: 4 },
+  { x: -5, y: -7 },
+  { x: 2, y: 8 },
+  { x: -10, y: -4 },
+];
+const SEGMENT = 66;
+const ABOVE = -230;
 const ENTER_SECONDS = 2.4;
 
 export default class Guardian {
@@ -107,8 +125,11 @@ export default class Guardian {
     );
     this.health = this.most;
     this.width = width;
+    this.size = this.kind.size ?? SIZE;
+    // From the units of the models to those of the field.
+    this.unit = PIXELS * this.size;
     this.x = width / 2;
-    this.y = -160;
+    this.y = ABOVE;
     this.age = 0;
     this.turn = 0;
     this.phaseFor = this.kind.closed ?? Infinity;
@@ -131,10 +152,10 @@ export default class Guardian {
   get weakSpots() {
     const spots = this.valves
       .filter(({ health }) => health > 0)
-      .map((valve) => ({ ...this.place(valve), radius: 4.2 * UNIT, valve }));
+      .map((valve) => ({ ...this.place(valve), radius: 4.2 * this.unit, valve }));
     if (this.open) {
       const { core } = this.kind;
-      spots.push({ ...this.place(core), radius: core.radius * UNIT });
+      spots.push({ ...this.place(core), radius: core.radius * this.unit });
     }
     return spots;
   }
@@ -144,26 +165,26 @@ export default class Guardian {
     return [
       ...this.kind.body.map((part) => ({
         ...this.place(part),
-        radius: part.radius * UNIT,
+        radius: part.radius * this.unit,
       })),
       ...this.valves
         .filter(({ health }) => health > 0)
-        .map((valve) => ({ ...this.place(valve), radius: 4.4 * UNIT })),
+        .map((valve) => ({ ...this.place(valve), radius: 4.4 * this.unit })),
     ];
   }
 
   get tips() {
     return this.arms
       .filter(({ joints }) => joints.length)
-      .map(({ joints }) => ({ ...joints.at(-1), radius: 20 }));
+      .map(({ joints }) => ({ ...joints.at(-1), radius: 25 }));
   }
 
   place({ x, y }) {
     const cos = Math.cos(this.turn);
     const sin = Math.sin(this.turn);
     return {
-      x: this.x + (x * cos - y * sin) * UNIT,
-      y: this.y + (x * sin + y * cos) * UNIT,
+      x: this.x + (x * cos - y * sin) * this.unit,
+      y: this.y + (x * sin + y * cos) * this.unit,
     };
   }
 
@@ -188,11 +209,11 @@ export default class Guardian {
     this.hitFor -= dt;
     const { charges, spins = 0, closed, open } = this.kind;
     const entering = this.age < ENTER_SECONDS;
-    const homeY = this.halfway ? 150 : 175;
+    const homeY = this.halfway ? 165 : 205;
 
     if (entering) {
       const share = this.age / ENTER_SECONDS;
-      this.y = -160 + (homeY + 160) * (1 - (1 - share) ** 2);
+      this.y = ABOVE + (homeY - ABOVE) * (1 - (1 - share) ** 2);
     } else {
       this.phaseFor -= dt;
       if (this.phaseFor <= 0) {
@@ -201,12 +222,12 @@ export default class Guardian {
         game.sound?.noise({ seconds: 0.3, frequency: 500, volume: 0.14 });
       }
       const time = this.age - ENTER_SECONDS;
-      const reach = this.width / 2 - 170;
+      const reach = this.width / 2 - (this.halfway ? 150 : 215);
       this.x = this.width / 2 + Math.sin(time * 0.55 * game.pace) * reach;
       let dive = Math.sin(time * 0.9) * 14;
       if (charges && !this.open) {
         const share = 1 - this.phaseFor / closed;
-        dive += Math.sin(Math.min(share * 1.15, 1) * Math.PI) ** 2 * 330;
+        dive += Math.sin(Math.min(share * 1.15, 1) * Math.PI) ** 2 * 280;
       }
       this.y = homeY + dive;
       this.turn = spins
@@ -293,7 +314,7 @@ export default class Guardian {
   draw(context, shadow = 0) {
     const { x, y, turn, index } = this;
     this.arms.forEach((arm) => this.drawArm(context, arm, shadow));
-    const frame = { column: this.open ? 1 : 0, x, y, turn, size: SIZE };
+    const frame = { column: this.open ? 1 : 0, x, y, turn, size: this.size };
     const name = `boss${index}`;
     drawFrame(context, name, { ...frame, shadow });
     if (shadow) {
@@ -304,15 +325,41 @@ export default class Guardian {
       drawFrame(context, name, { ...frame, alpha: 0.45 });
       context.globalCompositeOperation = "source-over";
     }
+    this.drawLights(context);
     this.valves
       .filter(({ health }) => health <= 0)
       .forEach((valve) => {
         const spot = this.place(valve);
         context.fillStyle = "rgb(10 10 14 / 72%)";
         context.beginPath();
-        context.arc(spot.x, spot.y, 4.3 * UNIT, 0, Math.PI * 2);
+        context.arc(spot.x, spot.y, 4.3 * this.unit, 0, Math.PI * 2);
         context.fill();
       });
+  }
+
+  // The core lights up its surroundings, and a beaten machine burns.
+  drawLights(context) {
+    const { core, light } = this.kind;
+    if (this.open) {
+      const beat = 1 + 0.12 * Math.sin(this.age * 9);
+      const radius = core.radius * this.unit * 2.3 * beat;
+      const spot = this.place(core);
+      drawGlow(context, { ...spot, radius, colour: light, alpha: 0.8 });
+    }
+    const damage = 1 - this.health / this.most;
+    for (let index = 0; index < Math.floor(damage * 7); index++) {
+      const { x, y } = this.place(FIRES[index]);
+      const beat = Math.sin(this.age * 13 + index * 2);
+      drawGlow(context, {
+        x,
+        y,
+        radius: 26 + beat * 6,
+        colour: "255 120 30",
+        alpha: 0.75 + beat * 0.2,
+      });
+      const column = Math.floor(this.age * 10 + index * 3) % 8;
+      drawFrame(context, "fire", { column, x, y: y + 6, size: 0.26 });
+    }
   }
 
   drawArm(context, { joints, tip }, shadow) {
@@ -323,7 +370,7 @@ export default class Guardian {
         x: (from.x + to.x) / 2,
         y: (from.y + to.y) / 2,
         turn: Math.atan2(to.y - from.y, to.x - from.x) + Math.PI / 2,
-        size: 0.6,
+        size: 0.55,
         shadow,
       });
     }
@@ -334,7 +381,7 @@ export default class Guardian {
         x: end.x,
         y: end.y,
         turn: end.angle - Math.PI / 2,
-        size: 0.7,
+        size: 0.6,
         shadow,
       });
     }

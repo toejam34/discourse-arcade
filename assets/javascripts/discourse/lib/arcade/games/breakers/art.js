@@ -44,10 +44,11 @@ function shadowOf(name) {
 
 // Sheets of equally large frames. x and y are the middle of a frame.
 const SHEETS = {
-  ship: { width: 128, height: 128, x: 64, y: 64 },
-  foes: { width: 128, height: 128, x: 64, y: 64 },
-  limbs: { width: 128, height: 128, x: 64, y: 64 },
-  boss: { width: 480, height: 440, x: 240, y: 220 },
+  ship: { width: 256, height: 256, x: 128, y: 128 },
+  foes: { width: 192, height: 192, x: 96, y: 96 },
+  limbs: { width: 192, height: 192, x: 96, y: 96 },
+  boss: { width: 768, height: 704, x: 384, y: 352 },
+  walls: { width: 256, height: 256, x: 128, y: 128 },
   fire: { width: 240, height: 260, x: 120, y: 160 },
 };
 
@@ -60,7 +61,7 @@ export function drawFrame(
   if (!source) {
     return;
   }
-  const sheet = SHEETS[name] ?? SHEETS.boss;
+  const sheet = SHEETS[name.replace(/\d+$/, "")];
   const scale = shadow ? 0.5 : 1;
   context.save();
   context.globalAlpha = shadow ? 0.38 : alpha;

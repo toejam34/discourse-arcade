@@ -1,4 +1,5 @@
 import { drawFrame } from "./art.js";
+import { drawGlow } from "./glow.js";
 import { CELL } from "./levels.js";
 
 // The rogue machines. Each has a row on the sheet of pictures. Those on the
@@ -15,6 +16,18 @@ const ROWS = {
   hauler: 9,
 };
 const GUN = 6;
+const FRAMES = 8;
+// The lamps that shine on some of them.
+const LAMPS = {
+  tyre: "255 60 30",
+  grabber: "255 190 40",
+  fan: "90 220 255",
+  drill: "255 60 30",
+  mine: "255 50 30",
+  turret: "255 190 60",
+  wasp: "150 255 80",
+  hauler: "60 160 255",
+};
 
 const KINDS = {
   tyre: { health: 1, radius: 20, points: 50, bolts: 1, frames: 10 },
@@ -191,8 +204,8 @@ export function stepFoe(foe, dt, game) {
 
 export function drawFoe(context, foe, time, shadow = 0) {
   const { kind, x, y, turn, frames, hitFor } = foe;
-  const size = 0.5;
-  const column = Math.floor(time * frames) % 4;
+  const size = kind === "hauler" ? 0.5 : 0.41;
+  const column = Math.floor(time * frames * 2) % FRAMES;
   const turned = kind === "turret" ? 0 : turn;
   const frame = { row: ROWS[kind], column, x, y, size };
   if (shadow) {
@@ -204,6 +217,10 @@ export function drawFoe(context, foe, time, shadow = 0) {
   drawFrame(context, "foes", { ...frame, turn: turned });
   if (kind === "turret") {
     drawFrame(context, "foes", { ...frame, row: GUN, turn });
+  }
+  if (LAMPS[kind]) {
+    const alpha = 0.4 + 0.2 * Math.sin(time * 7 + x * 0.05);
+    drawGlow(context, { x, y, radius: 34, colour: LAMPS[kind], alpha });
   }
   if (hitFor > 0) {
     context.globalCompositeOperation = "lighter";
