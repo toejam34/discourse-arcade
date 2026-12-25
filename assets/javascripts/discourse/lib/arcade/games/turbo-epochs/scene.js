@@ -811,11 +811,19 @@ export default class Scene {
 
   paint(context) {
     const colour = this.colours[this.owner];
+    // On a slow connection the last epoch stays in view until the pictures of
+    // the next one are here.
+    const { epoch } = this;
+    const pictures = [`sky-${epoch}`, `tower-${epoch}`, `land-${epoch}`];
+    if (pictures.every((name) => art(name))) {
+      this.look = epoch;
+    }
+    this.look ??= epoch;
     this.paintSky(context);
     const land =
       this.owner === null
-        ? art(`wild-${this.epoch}`)
-        : art(`land-${this.epoch}`, colour);
+        ? art(`wild-${this.look}`)
+        : art(`land-${this.look}`, colour);
     if (land) {
       context.drawImage(land, 0, 0, WIDTH, land.height / DETAIL);
     }
@@ -861,14 +869,14 @@ export default class Scene {
   }
 
   paintSky(context) {
-    const sky = art(`sky-${this.epoch}`);
-    context.fillStyle = this.epoch < 8 ? "#6b93c0" : "#15153a";
+    const sky = art(`sky-${this.look}`);
+    context.fillStyle = this.look < 8 ? "#6b93c0" : "#15153a";
     context.fillRect(0, 0, WIDTH, 640);
     if (sky) {
       context.drawImage(sky, 0, 0, WIDTH, SKY_HEIGHT);
     }
-    if (this.epoch < 9) {
-      context.globalAlpha = this.epoch < 8 ? 0.85 : 0.35;
+    if (this.look < 9) {
+      context.globalAlpha = this.look < 8 ? 0.85 : 0.35;
       for (let i = 0; i < 4; i++) {
         const span = WIDTH + 260;
         const x = ((this.time * (5 + i * 2) + i * 270) % span) - 130;
@@ -892,7 +900,7 @@ export default class Scene {
       ? this.sector.tower / this.world.maxTower(this.sector)
       : 1;
     this.damage = health > 0.66 ? 0 : health > 0.33 ? 1 : 2;
-    const tower = art(`tower-${this.epoch}`, colour);
+    const tower = art(`tower-${this.look}`, colour);
     if (this.risen === 1) {
       drawFrame(context, tower, SHEETS.tower, this.damage, TOWER_X, GROUND);
       return;
