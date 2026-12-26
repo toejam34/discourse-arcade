@@ -17,11 +17,12 @@ islands. You look down on each land, where the people, buildings and weapons
 change with every epoch. Big moments are announced aloud, in browsers that can
 play sound.
 
-The fourth is **Breakers**, a scrolling shooter: take a lone starfighter
-through five worlds of an alien empire, fit weapons to it, and trade crystals at
-Ooma's outpost. Every half of a level ends with a large guardian that
-can only be hurt in its weak spots. The ground also rolls back, if you fly to
-the bottom and keep going.
+The fourth is **Breakers**, a scrolling shooter in the tradition of the great
+Amiga ones: take a lone gunship down through five levels of an alien hive. Kills
+leave crystals, which buy lasers, drones, mines and two dozen other things at
+Ooma's outpost, twice in every level. Most of them also drift by during play.
+Every half of a level ends with a large guardian that can only be hurt in its
+weak spots. The ground also rolls back, if you fly to the bottom and keep going.
 
 Every game has its own drum and bass soundtrack, which players can turn off
 separately from the other sounds.
@@ -126,6 +127,14 @@ original 3D models, made and rendered with Blender. A `-tint` picture marks the
 parts of its namesake that take the colour of a tribe. The rules of the game
 are in `lib/arcade/games/epochs/world.js`, apart from everything that
 draws.
+
+The sound effects of Breakers are in `public/audio/breakers`. They were made from
+oscillators and noise, without samples. A game plays one with `sound.effect`, and
+`lib/arcade/games/breakers/sounds.js` lists them all.
+
+Browsers keep pictures and sounds for a year. So when you raise the version in
+`plugin.rb`, raise it in `lib/arcade/asset.js` and `arcade.scss` too. A test
+checks that they are the same.
 
 For a picture in the arcade, add an image to `public/images` and a
 `--my-game` rule next to the others in `arcade.scss`.

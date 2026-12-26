@@ -1,9 +1,8 @@
 import getURL from "discourse/lib/get-url";
+import { asset } from "../../asset.js";
 
 // The pictures of Breakers. They load when first needed. Until then nothing is
 // drawn in their place, and the game goes on.
-const IMAGES = "/plugins/discourse-arcade/images";
-
 const pictures = new Map();
 const shadows = new Map();
 
@@ -14,7 +13,7 @@ export function art(name) {
     image.onload = () => (entry.ready = true);
     // Explosions look the same in every game.
     const folder = name === "fire" ? "epochs" : "breakers";
-    image.src = getURL(`${IMAGES}/${folder}/${name}.webp`);
+    image.src = getURL(asset(`images/${folder}/${name}.webp`));
     pictures.set(name, entry);
   }
   const { image, ready } = pictures.get(name);

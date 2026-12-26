@@ -1,5 +1,6 @@
 import getURL from "discourse/lib/get-url";
 import I18n from "discourse-i18n";
+import Effects from "./effects.js";
 import Music, { noiseBuffer } from "./music.js";
 import Recording from "./recording.js";
 
@@ -10,6 +11,7 @@ const CHECK_EVERY = 100;
 export default class Sound {
   #context = null;
   #noise = null;
+  #effects = null;
   #music = null;
   #timer = null;
   #hasSpoken = false;
@@ -26,6 +28,15 @@ export default class Sound {
 
   get hasMusic() {
     return !!this.song && this.musicOn;
+  }
+
+  get #mixer() {
+    if (this.#context) {
+      this.#effects ??= new Effects(this.#context, (address) =>
+        this.#load(address)
+      );
+    }
+    return this.#effects;
   }
 
   // Browsers only allow sound after a click or key press, so call this then.
@@ -46,6 +57,7 @@ export default class Sound {
     this.muted = muted;
     if (muted) {
       this.hush();
+      this.#effects?.stop();
     }
     this.unlock();
     this.#syncMusic();
@@ -97,6 +109,23 @@ export default class Sound {
     filter.connect(this.#fade(context, volume, seconds));
     source.start();
     source.stop(context.currentTime + seconds);
+  }
+
+  // Fetches short sounds ahead of time.
+  prepareEffects(addresses) {
+    addresses.forEach((address) => this.#mixer?.prepare(address));
+  }
+
+  // Plays a short recorded sound. See Effects for the options.
+  effect(address, options) {
+    if (this.#ready()) {
+      this.#mixer.play(address, options);
+    }
+  }
+
+  // Turns the music down for a moment.
+  duck(seconds) {
+    this.#music?.duck?.(seconds);
   }
 
   // Says something aloud. The recordings are in English, so in any other
@@ -155,6 +184,7 @@ export default class Sound {
     this.playSong(null);
     this.#context?.close().catch(() => {});
     this.#context = null;
+    this.#effects = null;
   }
 
   #load(recording) {

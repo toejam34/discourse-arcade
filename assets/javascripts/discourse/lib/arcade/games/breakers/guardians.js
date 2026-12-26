@@ -4,11 +4,15 @@ import { drawGlow } from "./glow.js";
 // The large aliens at the middle and the end of every level. They are armoured,
 // apart from an eye that opens now and then, or once other parts are broken.
 // Positions are relative to the middle of the alien.
-const SIZE = 0.72;
+const SIZE = 0.86;
 // The pixels on the sheets for every unit that the guardians were modelled in.
 const PIXELS = 16;
 
-const CRANE = 5;
+// Which of them wait halfway through each level: the Watcher, or a smaller one
+// of a kind that has the last word elsewhere.
+const HALFWAY_KINDS = [5, 0, 5, 1, 3];
+const HALFWAY_HEALTH = 0.6;
+const WATCHER = 5;
 const KINDS = [
   // The Maw: its eye shows when the mandibles open.
   {
@@ -25,27 +29,38 @@ const KINDS = [
     closed: 3,
     open: 3.4,
     arms: [
-      { x: -18, y: -9, tip: 3 },
-      { x: 18, y: -9, tip: 3 },
+      { x: -18, y: -9, tip: 1 },
+      { x: 18, y: -9, tip: 1 },
     ],
     shots: ["aimed", "fan"],
   },
-  // The Urchin: turns, and throws sparks to all sides.
+  // The Widow: a cage of ribs over its eye, and shots to all sides.
   {
     health: 150,
     light: "255 190 60",
     core: { x: 0, y: 0, radius: 4.6 },
-    body: [{ x: 0, y: 0, radius: 14.5 }],
+    body: [
+      { x: 0, y: 0, radius: 8 },
+      { x: 0, y: 10, radius: 5 },
+      { x: 0, y: -12, radius: 6 },
+      { x: -13, y: 8, radius: 2.5 },
+      { x: 13, y: 8, radius: 2.5 },
+      { x: -17, y: 3, radius: 2.5 },
+      { x: 17, y: 3, radius: 2.5 },
+      { x: -17, y: -5, radius: 2.5 },
+      { x: 17, y: -5, radius: 2.5 },
+      { x: -14, y: -12, radius: 2.5 },
+      { x: 14, y: -12, radius: 2.5 },
+    ],
     closed: 3.6,
     open: 3.2,
     arms: [],
-    spins: 0.35,
     shots: ["ring", "spiral"],
   },
-  // The Brood: four egg sacs have to be broken first.
+  // The Hatchery: four egg sacs have to be broken first.
   {
     health: 140,
-    light: "70 255 190",
+    light: "180 255 60",
     core: { x: 0, y: 0, radius: 5 },
     body: [{ x: 0, y: 0, radius: 9 }],
     sacs: [
@@ -77,12 +92,20 @@ const KINDS = [
     arms: [],
     shots: ["fan", "aimed"],
   },
-  // The Overmind: two long arms, and every way of shooting.
+  // The Brood Mother: two long arms, and every way of shooting.
   {
     health: 260,
-    light: "255 60 210",
+    light: "255 70 90",
     core: { x: 0, y: 0, radius: 5.4 },
-    body: [{ x: 0, y: 0, radius: 13 }],
+    body: [
+      { x: 0, y: 1, radius: 8 },
+      { x: 0, y: 13, radius: 5 },
+      { x: 0, y: -12, radius: 8.5 },
+      { x: -11, y: 0, radius: 3 },
+      { x: 11, y: 0, radius: 3 },
+      { x: -14, y: 12, radius: 2.5 },
+      { x: 14, y: 12, radius: 2.5 },
+    ],
     closed: 3.4,
     open: 3,
     arms: [
@@ -91,10 +114,10 @@ const KINDS = [
     ],
     shots: ["spiral", "fan", "ring", "aimed"],
   },
-  // The Sentinel, halfway through every level.
+  // The Watcher, halfway through every level.
   {
     health: 42,
-    size: 0.86,
+    size: 1,
     light: "255 110 40",
     core: { x: 0, y: 0, radius: 4.4 },
     body: [
@@ -119,17 +142,27 @@ const FIRES = [
   { x: 2, y: 8 },
   { x: -10, y: -4 },
 ];
-const SEGMENT = 38;
-const ABOVE = -320;
+const SEGMENT = 45;
+const ABOVE = -390;
 const ENTER_SECONDS = 2.4;
+
+export function halfwayKind(level) {
+  return HALFWAY_KINDS[level];
+}
 
 export default class Guardian {
   constructor({ level, halfway, toughness, width }) {
-    this.index = halfway ? CRANE : level;
+    this.index = halfway ? halfwayKind(level) : level;
     this.halfway = halfway;
     this.kind = KINDS[this.index];
     this.most = Math.round(
-      this.kind.health * toughness * (halfway ? 1 + level * 0.3 : 1)
+      this.kind.health *
+        toughness *
+        (!halfway
+          ? 1
+          : this.index === WATCHER
+            ? 1 + level * 0.3
+            : HALFWAY_HEALTH)
     );
     this.health = this.most;
     this.width = width;
@@ -215,9 +248,9 @@ export default class Guardian {
   step(dt, game) {
     this.age += dt;
     this.hitFor -= dt;
-    const { charges, spins = 0, closed, open } = this.kind;
+    const { charges, closed, open } = this.kind;
     const entering = this.age < ENTER_SECONDS;
-    const homeY = this.halfway ? 235 : 285;
+    const homeY = this.halfway ? 325 : 385;
 
     if (entering) {
       const share = this.age / ENTER_SECONDS;
@@ -227,10 +260,13 @@ export default class Guardian {
       if (this.phaseFor <= 0) {
         this.open = !this.open;
         this.phaseFor = this.open ? open : closed;
-        game.sound?.noise({ seconds: 0.3, frequency: 500, volume: 0.14 });
+        game.play(this.open ? "eye_opens" : "eye_shuts", { x: this.x });
+        if (charges && !this.open) {
+          game.play("charge", { x: this.x, delay: 0.9 });
+        }
       }
       const time = this.age - ENTER_SECONDS;
-      const reach = this.width / 2 - 275;
+      const reach = this.width / 2 - 330;
       this.x = this.width / 2 + Math.sin(time * 0.55 * game.pace) * reach;
       let dive = Math.sin(time * 0.9) * 20;
       if (charges && !this.open) {
@@ -238,9 +274,7 @@ export default class Guardian {
         dive += Math.sin(Math.min(share * 1.15, 1) * Math.PI) ** 2 * 0.42 * game.height;
       }
       this.y = homeY + dive;
-      this.turn = spins
-        ? time * spins
-        : Math.sin(time * 0.8) * (charges ? 0.05 : 0.1);
+      this.turn = Math.sin(time * 0.8) * (charges ? 0.05 : 0.1);
       this.shoot(dt, game);
     }
     this.arms.forEach((arm) => this.stepArm(arm, dt, game, entering));
@@ -378,7 +412,7 @@ export default class Guardian {
         x: (from.x + to.x) / 2,
         y: (from.y + to.y) / 2,
         turn: Math.atan2(to.y - from.y, to.x - from.x) + Math.PI / 2,
-        size: 0.4,
+        size: 0.48,
         shadow,
       });
     }
@@ -389,7 +423,7 @@ export default class Guardian {
         x: end.x,
         y: end.y,
         turn: end.angle - Math.PI / 2,
-        size: 0.62,
+        size: 0.74,
         shadow,
       });
     }

@@ -1,0 +1,107 @@
+// Plays short recorded sounds, many at once: each from its own side, and never
+// quite the same twice.
+const MOST_AT_ONCE = 28;
+const MOST_OF_A_KIND = 4;
+// Together they go through a limiter, so that a big fight doesn't distort.
+const VOLUME = 1.5;
+const VARIATION = 0.05;
+const SILENCE = 0.004;
+
+// Some browsers put a short silence before an MP3, which would sound late.
+function startOf(buffer) {
+  const samples = buffer.getChannelData(0);
+  const first = samples.findIndex((sample) => Math.abs(sample) > SILENCE);
+  return Math.max(first, 0) / buffer.sampleRate;
+}
+
+export default class Effects {
+  #context;
+  #load;
+  #bus = null;
+  #buffers = new Map();
+  #playing = [];
+  #lastAt = new Map();
+
+  constructor(context, load) {
+    this.#context = context;
+    this.#load = load;
+  }
+
+  get #output() {
+    if (!this.#bus) {
+      const limiter = this.#context.createDynamicsCompressor();
+      Object.entries({
+        threshold: -12,
+        knee: 8,
+        ratio: 8,
+        attack: 0.002,
+        release: 0.16,
+      }).forEach(([name, value]) => (limiter[name].value = value));
+      this.#bus = this.#context.createGain();
+      this.#bus.gain.value = VOLUME;
+      this.#bus.connect(limiter).connect(this.#context.destination);
+    }
+    return this.#bus;
+  }
+
+  // Fetches and unpacks a sound, so that it is ready when it is needed.
+  prepare(address) {
+    if (!this.#buffers.has(address)) {
+      const entry = { buffer: null, start: 0 };
+      this.#buffers.set(address, entry);
+      this.#load(address)
+        // Decoding uses up the data it is given.
+        .then((data) => this.#context.decodeAudioData(data.slice(0)))
+        .then((buffer) => {
+          entry.start = startOf(buffer);
+          entry.buffer = buffer;
+        })
+        // It is tried again the next time it is needed.
+        .catch(() => this.#buffers.delete(address));
+    }
+    return this.#buffers.get(address);
+  }
+
+  // `side` goes from -1, left, to 1, right. A sound that comes again within
+  // `gap` seconds is left out.
+  play(
+    address,
+    { volume = 1, rate = 1, side = 0, delay = 0, gap = 0.045 } = {}
+  ) {
+    const { buffer, start } = this.prepare(address);
+    const now = this.#context.currentTime;
+    if (!buffer || now - (this.#lastAt.get(address) ?? -1) < gap) {
+      return;
+    }
+    this.#lastAt.set(address, now);
+
+    const alike = this.#playing.filter((item) => item.address === address);
+    if (alike.length >= MOST_OF_A_KIND) {
+      alike[0].source.stop();
+    } else if (this.#playing.length >= MOST_AT_ONCE) {
+      this.#playing[0].source.stop();
+    }
+
+    const source = this.#context.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value =
+      rate * (1 + (Math.random() * 2 - 1) * VARIATION);
+    const gain = this.#context.createGain();
+    gain.gain.value = volume;
+    const panner = this.#context.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, side));
+    source.connect(gain).connect(panner).connect(this.#output);
+
+    const item = { address, source };
+    this.#playing.push(item);
+    source.onended = () => {
+      this.#playing = this.#playing.filter((other) => other !== item);
+      panner.disconnect();
+    };
+    source.start(now + delay, start);
+  }
+
+  stop() {
+    this.#playing.forEach(({ source }) => source.stop());
+  }
+}

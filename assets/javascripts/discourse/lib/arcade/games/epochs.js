@@ -1,4 +1,5 @@
 import { i18n } from "discourse-i18n";
+import { asset } from "../asset.js";
 import { recordedSong } from "../songs/recorded.js";
 import { art, drawFrame, makeCanvas, preload, SHEETS } from "./epochs/art.js";
 import Scene, { preloadLands } from "./epochs/scene.js";
@@ -107,7 +108,7 @@ const ALARMS = ["attacked", "incoming"];
 const FONT = "'Barlow Condensed', system-ui, sans-serif";
 
 function recording(file) {
-  return `/plugins/discourse-arcade/audio/epochs/${file}.mp3`;
+  return asset(`audio/epochs/${file}.mp3`);
 }
 
 function text(key, options) {

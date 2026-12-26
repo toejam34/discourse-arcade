@@ -1,9 +1,9 @@
 import getURL from "discourse/lib/get-url";
+import { asset } from "../../asset.js";
 
 // The pictures of Epochs. They load when first needed; until then the
 // game goes on without them. Anything in a tribe's colour is stored in white,
 // next to a "-tint" picture that marks the parts to colour in.
-const FOLDER = "/plugins/discourse-arcade/images/epochs";
 // The pictures are this much larger than they are shown.
 export const DETAIL = 1.5;
 const MOST_TINTED = 28;
@@ -16,7 +16,7 @@ function picture(name) {
     const image = new Image();
     const entry = { image, ready: false };
     image.onload = () => (entry.ready = true);
-    image.src = getURL(`${FOLDER}/${name}.webp`);
+    image.src = getURL(asset(`images/epochs/${name}.webp`));
     pictures.set(name, entry);
   }
   const { image, ready } = pictures.get(name);

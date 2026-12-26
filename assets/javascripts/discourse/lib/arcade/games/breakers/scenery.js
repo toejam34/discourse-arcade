@@ -2,23 +2,23 @@ import { art, drawFrame } from "./art.js";
 import { drawGlow } from "./glow.js";
 import { CELL, LEVELS } from "./levels.js";
 
-// What the player flies past, from the back to the front: stars, two layers
+// What the player flies past, from the back to the front: dust, two layers
 // that drift by more slowly, and the walls.
 const SPACE = [
-  ["#04060d", "#101420"],
-  ["#090404", "#200c08"],
-  ["#02090b", "#06201f"],
-  ["#030904", "#0c1c10"],
-  ["#05040f", "#150d2c"],
+  ["#020407", "#0a1118"],
+  ["#060202", "#1a0a06"],
+  ["#020604", "#08160c"],
+  ["#060403", "#170e08"],
+  ["#040309", "#120a1e"],
 ];
-const LAMPS = ["70 200 255", "255 100 30", "70 255 200", "255 210 90", "200 70 255"];
+const LAMPS = ["120 200 255", "255 110 30", "170 255 50", "255 180 50", "255 70 110"];
 const STARS = Array.from({ length: 150 }, (_, index) => ({
   x: (index * 0.6180339) % 1,
   y: (index * 0.7548776) % 1,
   size: index % 9 === 0 ? 2.4 : index % 3 === 0 ? 1.6 : 1,
   speed: 0.12 + (index % 3) * 0.09,
 }));
-const WALL_SIZE = 0.475;
+const WALL_SIZE = 0.53;
 const BREAKABLE_SIZE = 0.54;
 // Where the pictures of things that stick out of a wall are on its sheet.
 const TO_RIGHT = 10;
@@ -78,6 +78,7 @@ export function drawWalls(context, game) {
             game.rowY(row) +
             CELL / 2 +
             (cell.health ? 0 : askew(column + 3, row)),
+          turn: cell.health === undefined ? askew(row + 4, column) * 0.05 : 0,
           // The free side of a wall, if something may stick out there.
           openRight: column < 4 && !rows[row][column + 1],
           openLeft: column > rows[row].length - 5 && !rows[row][column - 1],
@@ -86,11 +87,12 @@ export function drawWalls(context, game) {
     });
   }
   const frame = (kind) => ({ column: kind % 4, row: Math.floor(kind / 4) });
-  const draw = ({ cell, x, y }, shadow) =>
+  const draw = ({ cell, x, y, turn }, shadow) =>
     drawFrame(context, name, {
       ...frame(cell.kind),
       x,
       y,
+      turn,
       size: cell.health === undefined ? WALL_SIZE : BREAKABLE_SIZE,
       shadow,
     });
@@ -129,4 +131,56 @@ export function drawWalls(context, game) {
         alpha: 0.35 + 0.25 * Math.sin(time * 5),
       })
     );
+}
+
+// The dark, thinner where the lamps of the ship shine. Nothing alive is hidden
+// by it, only the place itself. It is soft, so it is painted small.
+const DARK_SCALE = 1 / 8;
+const DARKNESS = 0.5;
+const MIST = 7;
+let dark = null;
+
+export function drawDarkness(context, { ship, width, height, level, time, floor }) {
+  dark ??= document.createElement("canvas");
+  dark.width = Math.ceil(width * DARK_SCALE);
+  dark.height = Math.ceil(height * DARK_SCALE);
+  const shade = dark.getContext("2d");
+  shade.scale(DARK_SCALE, DARK_SCALE);
+  shade.fillStyle = `rgb(1 3 6 / ${DARKNESS * 100}%)`;
+  shade.fillRect(0, 0, width, height);
+  if (ship) {
+    shade.globalCompositeOperation = "destination-out";
+    const { x, y } = ship;
+    const beam = shade.createRadialGradient(x, y, 40, x, y, 980);
+    beam.addColorStop(0, "rgb(0 0 0 / 80%)");
+    beam.addColorStop(1, "rgb(0 0 0 / 0%)");
+    shade.fillStyle = beam;
+    // Wide and faint at the edge, narrow and bright in the middle.
+    [330, 230, 130].forEach((wide) => {
+      shade.beginPath();
+      shade.moveTo(x - 24, y - 20);
+      shade.lineTo(x - wide, y - 980);
+      shade.lineTo(x + wide, y - 980);
+      shade.lineTo(x + 24, y - 20);
+      shade.fill();
+    });
+    const halo = shade.createRadialGradient(x, y, 0, x, y, 330);
+    halo.addColorStop(0, "rgb(0 0 0 / 85%)");
+    halo.addColorStop(1, "rgb(0 0 0 / 0%)");
+    shade.fillStyle = halo;
+    shade.fillRect(x - 330, y - 330, 660, 660);
+  }
+  context.drawImage(dark, 0, 0, width, height);
+
+  // Mist that drifts through the light.
+  for (let index = 0; index < MIST; index++) {
+    const tall = height + 700;
+    drawGlow(context, {
+      x: ((index * 0.618) % 1) * width + Math.sin(time * 0.2 + index * 2) * 90,
+      y: ((index * 0.755 * tall + floor * 1.2) % tall) - 350,
+      radius: 300 + (index % 3) * 60,
+      colour: LAMPS[level % LEVELS],
+      alpha: 0.1 + 0.03 * Math.sin(time * 0.7 + index),
+    });
+  }
 }

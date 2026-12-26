@@ -114,6 +114,12 @@ describe "Arcade" do
       JS
       expect(page.evaluate_async_script(get_status)).to eq(200)
     end
+
+    root = File.expand_path("../..", __dir__)
+    script = File.read("#{root}/assets/javascripts/discourse/lib/arcade/games/breakers/sounds.js")
+    names = script[/NAMES = \[(.*?)\];/m, 1].scan(/"(\w+)"/).flatten
+    recorded = Dir["#{root}/public/audio/breakers/*.mp3"].map { |file| File.basename(file, ".mp3") }
+    expect(recorded).to match_array(names + ["soundtrack"])
   end
 
   it "shows who is the best on every island" do

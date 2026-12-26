@@ -1,3 +1,5 @@
+import { asset } from "../asset.js";
+
 // Drum and bass that was recorded for the arcade: original pieces, see the
 // README for how they were made. Every file has a little extra on both ends, so
 // that the loop has no gap.
@@ -8,7 +10,7 @@ export function recordedSong(folder, { bars, bpm }) {
   // Bars were rounded to whole samples when the music was made.
   const barSeconds = Math.round((RATE * 240) / bpm) / RATE;
   return {
-    recording: `/plugins/discourse-arcade/audio/${folder}/soundtrack.mp3`,
+    recording: asset(`audio/${folder}/soundtrack.mp3`),
     loopStart: LEAD_IN,
     loopEnd: LEAD_IN + bars * barSeconds,
     volume: 0.6,

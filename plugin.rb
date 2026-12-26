@@ -2,7 +2,7 @@
 
 # name: discourse-arcade
 # about: An arcade of browser games for signed-in members, with a scoreboard for every game
-# version: 0.11.0
+# version: 0.12.0
 # authors: TurboRenault
 # url: https://github.com/toejam34/discourse-arcade
 # required_version: 2027.1.0-latest
@@ -21,6 +21,8 @@ register_asset "stylesheets/arcade.scss"
   rotate-left
   rotate-right
   angles-up
+  angles-down
+  bolt
   burst
   shuffle
   crown
