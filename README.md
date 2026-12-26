@@ -11,9 +11,10 @@ The second is **Defence**: missiles fall on six cities, and you blow them
 up before they land. Click or tap to fire.
 
 The third is **Epochs**, a strategy game in the style of the early 90s:
-pick one of four leaders, design weapons and defences, build mines and factories,
-and fight your way through ten epochs, from rocks to flying saucers, on 28
-islands. You look down on each land, where the people, buildings and weapons
+pick one of four leaders, dig up elements, design weapons and defences, build
+mines and factories, and fight your way through ten epochs, from rocks to flying saucers, on 28
+islands. Every land is a base of its own, with its own elements, designs and
+tech level. You look down on each of them, where the people, buildings and weapons
 change with every epoch. Big moments are announced aloud, in browsers that can
 play sound.
 
@@ -126,7 +127,7 @@ The pictures for Epochs and Breakers are in `public/images`. They are
 original 3D models, made and rendered with Blender. A `-tint` picture marks the
 parts of its namesake that take the colour of a tribe. The rules of the game
 are in `lib/arcade/games/epochs/world.js`, apart from everything that
-draws.
+draws, and how the rivals play is in `rivals.js`.
 
 The sound effects of Breakers are in `public/audio/breakers`. They were made from
 oscillators and noise, without samples. A game plays one with `sound.effect`, and

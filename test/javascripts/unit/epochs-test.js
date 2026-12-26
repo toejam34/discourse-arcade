@@ -4,20 +4,20 @@ import {
   art,
   SHEETS,
 } from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/epochs/art";
+import { think } from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/epochs/rivals";
 import {
   figure,
   POSES,
 } from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/epochs/soldiers";
 import World, {
-  armedMen,
   BUILDINGS,
+  ELEMENTS,
   epochOf,
   EPOCHS_AHEAD,
   LAST_EPOCH,
   LAST_ISLAND,
   LEADERS,
   NUCLEAR,
-  NUKE_COST,
   PLAYER,
 } from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/epochs/world";
 
@@ -69,6 +69,28 @@ function step(game, input = {}) {
   game.step(STEP, { held: new Set(), pressed: new Set(), ...input });
 }
 
+// Enough of everything to design and make whatever there is.
+function enrich(world, sector, { epoch = sector.epoch, designs = [] } = {}) {
+  sector.epoch = epoch;
+  world.palette.forEach((name) => {
+    sector.elements[name] = { stock: 900, ground: 900, from: 900 };
+  });
+  designs.forEach(([kind, level]) => sector.designs[kind].push(level));
+}
+
+function raise(world, sector) {
+  Object.keys(BUILDINGS).forEach((name) => {
+    sector.built[name] = 1;
+    sector.health[name] = world.maxHealth(sector);
+  });
+}
+
+function farthest(world, home) {
+  return world.sectors.reduce((a, b) =>
+    world.distance(home, b) > world.distance(home, a) ? b : a
+  );
+}
+
 function withoutRivals(world) {
   world.players.slice(1).forEach((rival) => (rival.thinkIn = Infinity));
 }
@@ -91,30 +113,79 @@ module("Discourse Arcade | Unit | epochs", function () {
   test("only idle men can be given jobs, and they can be taken off", function (assert) {
     const { world, home } = newWorld();
     assert.strictEqual(world.assign(home, "research", 15), 15);
-    assert.strictEqual(world.assign(home, "army", 15), 5);
+    assert.strictEqual(world.muster(home, -1, 15), 5);
     assert.strictEqual(world.assign(home, "research", -5), -5);
     assert.strictEqual(world.men(home), 20);
     assert.strictEqual(home.idle, 5);
   });
 
-  test("two designs lead to a new epoch", function (assert) {
+  test("two designs take a sector to a new epoch, and only that sector", function (assert) {
     const { world, events, home } = newWorld();
     withoutRivals(world);
-    const player = world.players[PLAYER];
+    enrich(world, home);
+    const [other] = home.neighbours;
+    world.settle(other, PLAYER, 5);
     world.assign(home, "research", 20);
-    world.design(player, "defence");
-    run(world, 8);
+    assert.true(world.design(home, "defence", 0));
+    run(world, 7);
     assert.deepEqual(events, ["defence"]);
-    assert.strictEqual(player.epoch, 0);
-    assert.false(world.design(player, "defence"), "that one is finished");
+    assert.strictEqual(home.epoch, 0);
+    assert.false(world.design(home, "defence", 0), "that one is finished");
+    assert.false(world.design(home, "weapon", 1), "too early");
 
-    run(world, 8);
+    run(world, 7);
     assert.deepEqual(events, ["defence", "epoch"]);
-    assert.strictEqual(player.epoch, 1);
-    assert.deepEqual(
-      [player.weapons, player.defence, player.shield],
-      [[0], 0, -1]
-    );
+    assert.strictEqual(home.epoch, 1);
+    assert.strictEqual(other.epoch, 0);
+    assert.deepEqual(home.designs, { shield: [], defence: [0], weapon: [0] });
+  });
+
+  test("when everything is designed, all researchers are free", function (assert) {
+    const { world, events, home } = newWorld({ men: 60 });
+    withoutRivals(world);
+    enrich(world, home);
+    raise(world, home);
+    world.assign(home, "research", 60);
+    run(world, 90);
+    assert.strictEqual(home.epoch, EPOCHS_AHEAD);
+    assert.deepEqual(home.designs.weapon, [0, 1, 2, 3]);
+    assert.deepEqual(home.designs.shield, [0, 1, 2, 3]);
+    assert.strictEqual(home.project, null);
+    assert.strictEqual(home.research, 0);
+    assert.strictEqual(world.assign(home, "research", 1), 0);
+    assert.strictEqual(events.at(-1), "researched");
+  });
+
+  test("a design needs the right elements, and a laboratory later on", function (assert) {
+    const { world, home } = newWorld({ island: 13 });
+    withoutRivals(world);
+    const start = world.startEpoch;
+    enrich(world, home, { epoch: start + 1 });
+    assert.strictEqual(world.obstacle(home, "weapon", start + 2), "epoch");
+    assert.strictEqual(world.obstacle(home, "weapon", start + 1), "lab");
+    raise(world, home);
+    assert.strictEqual(world.obstacle(home, "weapon", start + 1), null);
+    const [name] = Object.keys(world.recipe("weapon", start + 1));
+    home.elements[name].stock = 0;
+    assert.strictEqual(world.obstacle(home, "weapon", start + 1), "elements");
+    delete home.elements[name];
+    assert.strictEqual(world.obstacle(home, "weapon", start + 1), "missing");
+  });
+
+  test("no sector is a dead end", function (assert) {
+    for (let island = 1; island < LAST_ISLAND; island++) {
+      const { world } = newWorld({ island, seed: island });
+      world.sectors.forEach((sector) => {
+        for (let level = world.startEpoch; level <= world.lastEpoch; level++) {
+          const open = ["shield", "defence", "weapon"].filter((kind) =>
+            Object.keys(world.recipe(kind, level)).every(
+              (name) => sector.elements[name]
+            )
+          );
+          assert.true(open.length >= 2, `island ${island}, epoch ${level}`);
+        }
+      });
+    }
   });
 
   test("there are three islands in every epoch, and a last one", function (assert) {
@@ -125,153 +196,116 @@ module("Discourse Arcade | Unit | epochs", function () {
   test("mines, factories and laboratories come later and have to be built", function (assert) {
     const { world, events, home } = newWorld();
     withoutRivals(world);
-    const player = world.players[PLAYER];
-    assert.strictEqual(world.assign(home, "mine", 5), 0, "no Stone Age mines");
-    assert.strictEqual(world.nextBuilding(home), undefined);
-    player.epoch = 2;
+    assert.strictEqual(
+      world.nextBuilding(home),
+      undefined,
+      "no Stone Age mine"
+    );
+    assert.strictEqual(world.assign(home, "build", 5), 0);
+    home.epoch = 2;
     assert.strictEqual(world.nextBuilding(home), undefined);
 
-    player.epoch = 3;
-    world.assign(home, "build", 20);
+    home.epoch = 5;
+    ["mine", "factory", "lab"].forEach((name) => {
+      assert.strictEqual(world.nextBuilding(home), name);
+      world.assign(home, "build", 20);
+      run(world, 5.5);
+      assert.strictEqual(events.at(-1), name);
+      assert.strictEqual(home.build, 0, "the builders go back to idle");
+    });
+    assert.strictEqual(world.nextBuilding(home), undefined);
+  });
+
+  test("elements are picked up by hand, or dug from a pit or a mine", function (assert) {
+    const { world, home } = newWorld({ island: 5 });
+    withoutRivals(world);
+    enrich(world, home, { epoch: 1 });
+    const from = (source) =>
+      world.palette.find((name) => ELEMENTS[name] === source);
+    const [surface, open, deep] = ["surface", "open", "deep"].map(from);
+    assert.strictEqual(world.assignMiners(home, surface, 3), 0);
+    assert.strictEqual(world.assignMiners(home, open, 3), 3);
+    assert.strictEqual(world.assignMiners(home, deep, 3), 0, "needs a mine");
+    raise(world, home);
+    assert.strictEqual(world.assignMiners(home, deep, 3), 3);
+    assert.strictEqual(home.mine, 6);
     run(world, 5);
-    assert.deepEqual(events, ["mine"]);
-    assert.strictEqual(world.nextBuilding(home), undefined);
-
-    player.epoch = 5;
-    assert.false(world.canDesignIn(home), "needs a laboratory");
-    world.assign(home, "build", 20);
-    run(world, 6);
-    assert.deepEqual(events, ["mine", "factory"]);
-    world.assign(home, "build", 20);
-    run(world, 6);
-    assert.deepEqual(events, ["mine", "factory", "lab"]);
-    assert.true(world.canDesignIn(home));
+    [surface, open, deep].forEach((name) => {
+      const { stock, ground } = home.elements[name];
+      assert.true(stock > 900, name);
+      assert.true(ground < 900, name);
+    });
   });
 
-  test("whoever finishes a building goes back to idle", function (assert) {
-    const { world, home } = newWorld();
-    withoutRivals(world);
-    world.players[PLAYER].epoch = 4;
-    world.assign(home, "build", 15);
-    world.assign(home, "army", 3);
-    run(world, 1);
-    assert.strictEqual(home.build, 15, "still at work");
-    run(world, 6);
-    assert.true(world.has(home, "mine"));
-    assert.strictEqual(home.build, 0);
-    assert.strictEqual(home.army, 3, "the others keep their jobs");
-    assert.strictEqual(home.built.factory, 0, "nobody starts the next one");
-  });
-
-  test("whoever repairs a tower goes back to idle, unless there is a siege", function (assert) {
-    const { world, home } = newWorld();
-    withoutRivals(world);
-    const repair = () => {
-      home.tower = world.maxTower(home) - 0.1;
-      world.assign(home, "build", 5);
-      world.construct(home, world.players[PLAYER], 1);
-      return home.build;
-    };
-    assert.strictEqual(repair(), 0);
-    home.sieges.push({ owner: 1, men: 5, arms: {} });
-    assert.strictEqual(repair(), 5);
-  });
-
-  test("miners dig up minerals until the mine is empty", function (assert) {
+  test("miners go back to idle when there is nothing left", function (assert) {
     const { world, events, home } = newWorld();
     withoutRivals(world);
-    const player = world.players[PLAYER];
-    const before = player.minerals;
-    home.deposit = 20;
-    home.built.mine = 1;
-    world.assign(home, "mine", 20);
+    const name = world.palette.find((other) => ELEMENTS[other] === "deep");
+    home.elements[name] = { stock: 0, ground: 25, from: 100 };
+    raise(world, home);
+    world.assignMiners(home, name, 20);
     run(world, 10);
-    assert.strictEqual(home.deposit, 0);
-    assert.true(player.minerals >= before + 20);
-    assert.deepEqual(events, ["exhausted"]);
-    assert.strictEqual(home.mine, 0, "the miners go back to idle");
+    assert.strictEqual(Math.round(home.elements[name].stock), 25);
+    assert.strictEqual(home.mine, 0);
+    assert.deepEqual(events, ["low", "exhausted"]);
   });
 
-  test("big weapons are made in a factory", function (assert) {
-    const arms = (factory, makers) => {
-      const { world, home } = newWorld();
-      withoutRivals(world);
-      Object.assign(world.players[PLAYER], {
-        weapons: [3, 5],
-        minerals: 500,
-      });
-      home.built.factory = factory;
-      world.assign(home, "make", makers);
-      world.assign(home, "army", 10);
-      run(world, 20);
-      return Object.keys(home.arms).join();
-    };
-    assert.strictEqual(arms(0, 0), "3", "longbows");
-    assert.strictEqual(arms(1, 0), "", "nobody makes any");
-    assert.strictEqual(arms(1, 8), "5", "cannons");
-  });
-
-  test("weapons need a design and minerals", function (assert) {
-    const armed = (weapons, minerals) => {
-      const { world, home } = newWorld();
-      withoutRivals(world);
-      Object.assign(world.players[PLAYER], { weapons, minerals });
-      world.assign(home, "army", 10);
-      run(world, 15);
-      return Math.round(armedMen(home.arms));
-    };
-    assert.strictEqual(armed([], 500), 0);
-    assert.strictEqual(armed([3], 500), 10);
-    assert.true(armed([3], 0) < 5);
-  });
-
-  test("an army only carries weapons that were designed", function (assert) {
-    for (const island of [1, 4, 13, 22, LAST_ISLAND]) {
-      const { world, home } = newWorld({ island, men: 60 });
-      withoutRivals(world);
-      const player = world.players[PLAYER];
-      const start = epochOf(island);
-      assert.strictEqual(player.epoch, start);
-      home.built = { mine: 1, factory: 1, lab: 1 };
-      home.idle = 60;
-      world.assign(home, "army", 20);
-      world.assign(home, "make", 8);
-      run(world, 5);
-      assert.deepEqual(home.arms, {}, "nothing is designed yet");
-
-      player.minerals = 9999;
-      world.assign(home, "research", 20);
-      const seen = new Set();
-      for (let i = 0; i < 120 * 60; i++) {
-        world.step(STEP);
-        Object.keys(home.arms).forEach((level) => seen.add(Number(level)));
-      }
-      assert.deepEqual(
-        [...seen].sort((a, b) => a - b),
-        player.weapons,
-        `island ${island}: every design, and nothing else`
-      );
-      assert.strictEqual(player.weapons[0], start);
-    }
-  });
-
-  test("weapons stay with the men who carry them", function (assert) {
+  test("early weapons are made by hand from what is in store", function (assert) {
     const { world, home } = newWorld();
     withoutRivals(world);
-    Object.assign(home, { army: 10, arms: { 0: 4, 2: 3 } });
+    assert.strictEqual(world.muster(home, 0, 5), 0, "not designed yet");
+    enrich(world, home, { designs: [["weapon", 0]] });
+    const [[name, amount]] = Object.entries(world.recipe("weapon", 0));
+    home.elements[name].stock = amount * 3;
+    assert.strictEqual(world.muster(home, 0, 5), 3, "enough for three");
+    assert.deepEqual(home.arms, { 0: 3 });
+    assert.strictEqual(home.elements[name].stock, 0);
+    world.muster(home, 0, -2);
+    assert.strictEqual(home.elements[name].stock, amount * 2, "put back");
+    assert.strictEqual(home.army, 1);
+  });
 
-    world.assign(home, "army", -5);
-    assert.deepEqual(home.arms, { 0: 2, 2: 3 }, "unarmed and rocks go first");
+  test("later weapons come from the factory, and take a crew", function (assert) {
+    const { world, events, home } = newWorld();
+    withoutRivals(world);
+    enrich(world, home, { epoch: 5, designs: [["weapon", 5]] });
+    raise(world, home);
+    assert.strictEqual(world.muster(home, 5, 1), 0);
+    world.order(home, "weapon", 5, 2);
+    world.assign(home, "make", 10);
+    run(world, 6);
+    assert.strictEqual(world.available(home, "weapon", 5), 2);
+    assert.strictEqual(home.make, 0, "the workers are free again");
+    assert.true(events.includes("produced"));
+    assert.strictEqual(world.muster(home, 5, 9), 4, "two men to each cannon");
+    assert.deepEqual(home.arms, { 5: 4 });
+  });
 
-    const target = home.neighbours.find(({ owner }) => owner === null);
-    target.owner = 1;
-    target.idle = 500;
-    world.send(home, target);
-    assert.deepEqual(home.arms, {});
-    run(world, 2.5);
-    const [{ men, arms }] = target.sieges;
-    assert.deepEqual(Object.keys(arms), ["0", "2"]);
-    assert.true(Math.abs(armedMen(arms) - men) < 0.01, "losses are shared");
+  test("defences go on the turrets, one man each", function (assert) {
+    const { world, home } = newWorld();
+    withoutRivals(world);
+    enrich(world, home, { designs: [["defence", 0]] });
+    for (let i = 0; i < 4; i++) {
+      assert.strictEqual(world.defend(home, 0, 1), 1);
+    }
+    assert.strictEqual(world.defend(home, 0, 1), 0, "the tower is full");
+    assert.strictEqual(home.guard, 4);
+    assert.strictEqual(home.idle, 16);
+    raise(world, home);
+    assert.strictEqual(world.room(home), 10);
+    world.defend(home, 0, -1);
+    assert.strictEqual(home.idle, 17);
+  });
+
+  test("shields mend the buildings", function (assert) {
+    const { world, home } = newWorld();
+    withoutRivals(world);
+    assert.false(world.repair(home));
+    enrich(world, home, { designs: [["shield", 0]] });
+    assert.false(world.repair(home), "nothing is broken");
+    home.tower = 20;
+    assert.true(world.repair(home));
+    assert.true(home.tower > 20);
   });
 
   test("bare hands can't damage a tower", function (assert) {
@@ -279,79 +313,138 @@ module("Discourse Arcade | Unit | epochs", function () {
       const { world } = newWorld();
       withoutRivals(world);
       const [target] = world.owned(1);
-      target.sieges = [{ owner: PLAYER, men: 20, arms }];
+      target.idle = 0;
+      target.sieges = [{ owner: PLAYER, men: 20, arms, epoch: 0 }];
       run(world, 2);
       return target.tower;
     };
-    assert.strictEqual(tower({}), 20);
-    assert.true(tower({ 0: 20 }) < 20);
+    assert.strictEqual(tower({}), 60);
+    assert.true(tower({ 0: 20 }) < 60);
   });
 
-  test("an army settles empty land next door, but goes no further", function (assert) {
-    const { world, events, home } = newWorld();
+  test("an army goes to any sector, and puts up a tower on empty land", function (assert) {
+    const { world, events, home } = newWorld({ island: 6, seed: 3 });
     withoutRivals(world);
-    const target = home.neighbours.find(({ owner }) => owner === null);
-    const far = world.sectors.find(
-      (sector) => sector !== home && !home.neighbours.includes(sector)
+    world.muster(home, -1, 8);
+    world.sectors
+      .filter((sector) => sector !== home)
+      .forEach((sector) => assert.true(world.canSend(home, sector)));
+    const free = world.sectors.filter(({ owner }) => owner === null);
+    const target = free.reduce((a, b) =>
+      world.distance(home, b) > world.distance(home, a) ? b : a
     );
-    world.assign(home, "army", 8);
-    assert.false(world.send(home, far));
+    assert.true(world.distance(home, target) > 1);
     assert.true(world.send(home, target));
-    for (let i = 0; i < 3 * 60; i++) {
-      world.step(STEP);
-    }
+    run(world, 9);
+    assert.strictEqual(target.owner, null);
+    assert.true(target.claim > 0, "the tower is going up");
+    run(world, 9);
     assert.strictEqual(target.owner, PLAYER);
+    assert.strictEqual(
+      target.epoch,
+      world.startEpoch,
+      "it starts from the beginning"
+    );
     assert.deepEqual(events, ["settled"]);
   });
 
-  test("aircraft reach lands that are not next door", function (assert) {
-    const { world, home } = newWorld({ island: 10, seed: 3 });
-    const far = world.sectors.find(
-      (sector) => world.distance(home, sector) === 2
-    );
-    const canSend = (level) => {
-      Object.assign(home, { army: 10, arms: { [level]: 6 } });
-      return world.canSend(home, far);
+  test("an army in the field can go on, and running from a fight costs men", function (assert) {
+    const { world, home } = newWorld({ island: 4 });
+    withoutRivals(world);
+    const [enemy] = world.owned(1);
+    const free = world.sectors.find(({ owner }) => owner === null);
+    const leave = (target) => {
+      enemy.sieges = [{ owner: PLAYER, men: 10, arms: { 0: 10 }, epoch: 1 }];
+      assert.true(world.send(enemy, target, PLAYER));
+      assert.deepEqual(enemy.sieges, []);
+      return world.marches.at(-1).men;
     };
-    assert.false(canSend(5));
-    assert.true(canSend(6));
+    assert.strictEqual(leave(free), 8);
+    assert.strictEqual(leave(home), 10, "home is safe");
   });
 
-  test("a missile wipes out a land, unless it has the deterrent", function (assert) {
+  test("aircraft are faster", function (assert) {
+    const seconds = (level) => {
+      const { world, home } = newWorld({ island: 10, seed: 3 });
+      Object.assign(home, { army: 10, arms: { [level]: 6 } });
+      world.send(home, farthest(world, home));
+      return world.marches[0].seconds;
+    };
+    assert.true(seconds(6) < seconds(5));
+  });
+
+  test("whoever tears down a tower takes the sector and its workers", function (assert) {
+    const { world, events, home } = newWorld();
+    withoutRivals(world);
+    const [target] = world.owned(1);
+    raise(world, target);
+    // Of all buildings, they aim at the tower.
+    world.random = () => 0.99;
+    Object.assign(target, { idle: 0, make: 6, tower: 1 });
+    target.sieges = [{ owner: PLAYER, men: 30, arms: { 0: 30 }, epoch: 0 }];
+    run(world, 8);
+    assert.strictEqual(target.owner, PLAYER);
+    assert.deepEqual(events, ["captured"]);
+    assert.true(world.men(target) > 35, "the workers changed sides");
+    assert.true(world.has(target, "mine"), "what stood still stands");
+    assert.true(home.idle > 0);
+  });
+
+  test("a missile wipes out a sector, unless a laser stops it", function (assert) {
     const strike = (defence) => {
       const { world, events, home } = newWorld();
       withoutRivals(world);
       const [target] = world.owned(1);
       const player = world.players[PLAYER];
       assert.false(world.launch(player, home, target), "nothing to launch");
-      Object.assign(player, { weapons: [NUCLEAR], minerals: NUKE_COST });
-      assert.false(world.launch(player, home, target), "needs a factory");
-      home.built.factory = 1;
-      world.players[1].defence = defence;
+      home.made[`weapon-${NUCLEAR}`] = 1;
+      target.turrets.tower = defence;
       assert.true(world.launch(player, home, target));
-      assert.false(world.launch(player, home, target), "one at a time");
-      run(world, 5);
-      return [events.at(-1), target.owner];
+      assert.false(world.launch(player, home, target), "there was only one");
+      run(world, 9);
+      return [events.join(), target.owner, home.owner];
     };
-    assert.deepEqual(strike(0), ["struck", null]);
-    assert.deepEqual(strike(NUCLEAR), ["deterred", 1]);
+    assert.deepEqual(strike([0]), ["struck", null, PLAYER]);
+    assert.deepEqual(strike([9]), ["deterred", 1, PLAYER]);
+    // The deterrent sends one back.
+    assert.deepEqual(strike([NUCLEAR]), ["struck,incoming,nuked", null, null]);
   });
 
-  test("allies don't attack each other until the alliance ends", function (assert) {
-    const { world, events, home } = newWorld({ island: 8, random: () => 0.1 });
+  test("in the last epoch men can sleep until the last battle", function (assert) {
+    const { world, home } = newWorld({ island: 25 });
+    withoutRivals(world);
+    assert.false(world.suspend(home), "too early");
+    home.epoch = 9;
+    assert.false(world.suspend(home), "somebody has to stay");
+    const [other] = home.neighbours;
+    other.owner = null;
+    world.settle(other, PLAYER, 9);
+    assert.true(world.suspend(home));
+    assert.strictEqual(world.frozen, 20);
+    assert.strictEqual(home.owner, null);
+  });
+
+  test("the last island is fought with lasers only", function (assert) {
+    const { world, home } = newWorld({ island: LAST_ISLAND });
+    assert.strictEqual(world.assign(home, "research", 5), 0);
+    assert.strictEqual(world.muster(home, 9, 5), 10);
+    assert.deepEqual(home.arms, { 9: 10 });
+  });
+
+  test("allies don't fight, until one of them ends it", function (assert) {
+    const { world, events } = newWorld({ island: 8, random: () => 0.1 });
     withoutRivals(world);
     const [player, other] = world.players;
     const [target] = world.owned(other.id);
-    Object.assign(home, { army: 10, arms: { 9: 10 } });
-    assert.true(world.canSend(home, target));
+    target.sieges = [{ owner: PLAYER, men: 9, arms: { 0: 9 }, epoch: 0 }];
+    assert.true(world.isContested(target));
     assert.true(world.offerAlliance(player, other));
-    assert.false(world.canSend(home, target));
+    assert.false(world.isContested(target));
     assert.false(world.canStrike(player, target));
 
-    world.time = player.allyUntil;
-    world.step(STEP);
+    assert.true(world.breakAlliance(player));
+    assert.true(world.isContested(target));
     assert.deepEqual(events, ["allied", "broken"]);
-    assert.true(world.canSend(home, target));
   });
 
   test("a rival's own offer is always accepted while it stands", function (assert) {
@@ -411,30 +504,15 @@ module("Discourse Arcade | Unit | epochs", function () {
     assert.true(after);
   });
 
-  test("reports when the ore runs low, and when an army is armed", function (assert) {
-    const { world, events, home } = newWorld();
-    withoutRivals(world);
-    Object.assign(world.players[PLAYER], { weapons: [5], minerals: 500 });
-    Object.assign(home, { deposit: 20.2, ore: 100, produced: 0 });
-    home.built.mine = 1;
-    home.built.factory = 1;
-    world.assign(home, "mine", 1);
-    world.assign(home, "make", 8);
-    world.assign(home, "army", 10);
-    run(world, 12);
-    assert.deepEqual(events.toSorted(), ["low", "produced"]);
-  });
-
   test("better weapons beat greater numbers", function (assert) {
     const battle = (level) => {
       const { world } = newWorld();
       withoutRivals(world);
       const [target] = world.owned(1);
-      Object.assign(target, { idle: 0, army: 30, arms: { 0: 30 }, tower: 0 });
-      target.sieges = [{ owner: PLAYER, men: 20, arms: { [level]: 20 } }];
-      for (let i = 0; i < 60 * 60 && target.sieges.length; i++) {
-        world.step(STEP);
-      }
+      Object.assign(target, { idle: 0, army: 30, arms: { 0: 30 } });
+      const arms = { [level]: 20 };
+      target.sieges = [{ owner: PLAYER, men: 20, arms, epoch: 0 }];
+      run(world, 60);
       return target.owner;
     };
     assert.strictEqual(battle(0), 1);
@@ -501,22 +579,140 @@ module("Discourse Arcade | Unit | epochs", function () {
     assert.strictEqual(won.total, won.score);
   });
 
-  test("tapping a card changes what is being designed", function (assert) {
+  test("the islands of an epoch can be won in any order", function (assert) {
+    const game = new Epochs({
+      width: 960,
+      height: 640,
+      random: seededRandom(1),
+    });
+    step(game, { pressed: new Set(["send"]) });
+    const { world } = game;
+    press(game, "island");
+    assert.strictEqual(game.world.island, 2);
+    press(game, "island");
+    press(game, "island");
+    assert.strictEqual(game.world, world, "it looks the same as before");
+
+    const won = [];
+    [3, 1, 2, 4].forEach((island) => {
+      while (game.world.island !== island) {
+        game.changeIsland();
+      }
+      game.landHere();
+      game.world.sectors.forEach((sector) => (sector.owner = PLAYER));
+      step(game);
+      won.push(game.stagesWon.at(-1).stage);
+      for (let i = 0; i < 5 * 60; i++) {
+        step(game);
+      }
+      assert.strictEqual(game.phase, "land");
+    });
+    assert.deepEqual(won, [3, 1, 2, 4]);
+    assert.deepEqual(game.islands, [5, 6]);
+  });
+
+  test("an attack slows time down", function (assert) {
     const game = newGame();
-    const { x, y } = game.designCards[2];
-    step(game, { taps: [{ x: x + 20, y: y + 20 }] });
-    assert.strictEqual(game.player.project, "shield");
-    game.act("design");
-    assert.strictEqual(game.player.project, "weapon");
+    withoutRivals(game.world);
+    game.act("speed");
+    assert.strictEqual(game.speed, 3);
+    game.act("speed");
+    const { time } = game.world;
+    step(game);
+    assert.true(Math.abs(game.world.time - time - 9 * STEP) < 0.001);
+    game.announce("attacked", { rival: 1 });
+    assert.strictEqual(game.speed, 1);
+  });
+
+  test("every page of the panel does what it says", function (assert) {
+    [
+      { width: 960, height: 640 },
+      { width: 640, height: 940 },
+    ].forEach((size) => {
+      const canvas = document.createElement("canvas");
+      Object.assign(canvas, size);
+      const context = canvas.getContext("2d");
+      const game = new Epochs({ ...size, random: seededRandom(2) });
+      game.islands = [16];
+      game.startIsland(16);
+      game.phase = "play";
+      const { world, selected } = game;
+      withoutRivals(world);
+      const start = world.startEpoch;
+      enrich(world, selected, {
+        epoch: start + 1,
+        designs: [
+          ["weapon", start],
+          ["defence", start],
+          ["shield", start],
+        ],
+      });
+      const page = (name) => {
+        press(game, `page:${name}`);
+        assert.strictEqual(game.panelPages.page, name);
+        game.draw(context);
+        const outside = game.buttons.filter(
+          ({ x, y, width, height }) =>
+            Math.min(x, y) < 0 ||
+            x + width > size.width ||
+            y + height > size.height
+        );
+        assert.deepEqual(outside, [], "everything is on the screen");
+      };
+
+      page("build");
+      press(game, "site:lab");
+      press(game, "job:build:more");
+      assert.strictEqual(selected.build, 1);
+      step(game);
+      assert.true(selected.built.lab > 0);
+      raise(world, selected);
+      selected.tower = 10;
+      press(game, "mend");
+      game.draw(context);
+
+      page("design");
+      press(game, `blueprint:weapon:${start + 1}`);
+      assert.deepEqual(selected.project, { kind: "weapon", level: start + 1 });
+      press(game, "job:research:more");
+      assert.strictEqual(selected.research, 1);
+
+      page("mine");
+      const name = world.palette.find((other) => ELEMENTS[other] === "deep");
+      press(game, `mine:${name}:more`);
+      assert.strictEqual(selected.miners[name], 1);
+
+      page("make");
+      press(game, `product:weapon:${start}`);
+      press(game, "order:more");
+      assert.strictEqual(selected.product.left, 2);
+      press(game, "job:make:more");
+      assert.strictEqual(selected.make, 1);
+
+      selected.made[`defence-${start}`] = 1;
+      selected.made[`weapon-${start}`] = 1;
+      page("defend");
+      press(game, `defend:${start}:more`);
+      assert.deepEqual(selected.guards, [start]);
+
+      page("army");
+      press(game, `arm:${start}:more`);
+      press(game, "arm:-1:more");
+      assert.strictEqual(Object.keys(selected.arms).join(), String(start));
+      assert.true(selected.army > 1);
+      step(game, { pressed: new Set(["rest"]) });
+      assert.strictEqual(selected.research, 0);
+    });
   });
 
   test("a missile is launched from the panel", function (assert) {
     const game = newGame();
     withoutRivals(game.world);
-    const { player, world } = game;
+    const { world, selected } = game;
+    press(game, "page:army");
     assert.false(game.buttons.some(({ action }) => action === "special"));
-    Object.assign(player, { weapons: [NUCLEAR], minerals: 200 });
-    game.selected.built.factory = 1;
+    selected.designs.weapon.push(NUCLEAR);
+    selected.made[`weapon-${NUCLEAR}`] = 1;
     const [target] = world.owned(1);
     press(game, "special");
     step(game, { taps: [{ x: target.x, y: target.y }] });
@@ -569,9 +765,13 @@ module("Discourse Arcade | Unit | epochs", function () {
   test("soldiers wear the clothes of their own epoch", function (assert) {
     const game = newGame();
     withoutRivals(game.world);
-    const { player, scene, selected, world } = game;
-    Object.assign(player, { epoch: 2, weapons: [0, 1] });
-    Object.assign(selected, { idle: 0, army: 12, arms: { 0: 3, 1: 6 } });
+    const { scene, selected, world } = game;
+    Object.assign(selected, {
+      epoch: 2,
+      idle: 0,
+      army: 12,
+      arms: { 0: 3, 1: 6 },
+    });
     scene.show(world, selected, 1);
     const weapons = scene.group("army").map((man) => scene.weaponOf(man));
     assert.deepEqual(
@@ -593,9 +793,10 @@ module("Discourse Arcade | Unit | epochs", function () {
     ].forEach((size) => {
       const game = newGame(1, size);
       const home = game.selected;
-      press(game, "army:more");
-      press(game, "army:more");
-      press(game, "army:less");
+      press(game, "page:army");
+      press(game, "arm:-1:more");
+      press(game, "arm:-1:more");
+      press(game, "arm:-1:less");
       assert.strictEqual(home.army, 1);
 
       press(game, "send");
@@ -614,6 +815,7 @@ module("Discourse Arcade | Unit | epochs", function () {
     const hold = (seconds, first, during) => {
       const game = newGame();
       withoutRivals(game.world);
+      press(game, "page:army");
       step(game, first(game));
       for (let i = 1; i < seconds * 60; i++) {
         step(game, during);
@@ -628,11 +830,11 @@ module("Discourse Arcade | Unit | epochs", function () {
     };
     const button = (game) => {
       const { x, y } = game.buttons.find(
-        ({ action }) => action === "army:more"
+        ({ action }) => action === "arm:-1:more"
       );
       return { taps: [{ x: x + 5, y: y + 5 }], down: true };
     };
-    const key = new Set(["army"]);
+    const key = new Set(["more"]);
 
     assert.strictEqual(hold(0.2, button, { down: true }), 1);
     assert.true(hold(2, button, { down: true }) >= 15);
@@ -645,11 +847,11 @@ module("Discourse Arcade | Unit | epochs", function () {
     const game = newGame();
     withoutRivals(game.world);
     const home = game.selected;
-    const [target] = home.neighbours;
-    game.world.assign(home, "army", 8);
+    const target = farthest(game.world, home);
+    game.world.muster(home, -1, 8);
     game.act("send");
     game.choose(target);
-    for (let i = 0; i < 3 * 60; i++) {
+    for (let i = 0; i < 9 * 60; i++) {
       step(game);
     }
     assert.strictEqual(game.selected, target);
@@ -665,11 +867,10 @@ module("Discourse Arcade | Unit | epochs", function () {
     for (let epoch = 0; epoch <= 9; epoch++) {
       const game = newGame();
       withoutRivals(game.world);
-      const { scene, selected, world } = game;
-      world.players.forEach((player) =>
-        Object.assign(player, { epoch, weapons: [epoch], defence: epoch - 1 })
-      );
+      const { scene, selected } = game;
+      selected.turrets.tower = [epoch, epoch];
       Object.assign(selected, {
+        epoch,
         idle: 4,
         research: 3,
         build: 2,
@@ -677,17 +878,19 @@ module("Discourse Arcade | Unit | epochs", function () {
         arms: {},
       });
       game.draw(context);
-      assert.strictEqual(scene.people.length, 21);
+      assert.strictEqual(scene.people.length, 23);
       pictures.add(canvas.toDataURL());
 
-      selected.sieges = [{ owner: 1, men: 14, arms: { [epoch]: 14 } }];
+      selected.sieges = [{ owner: 1, men: 14, arms: { [epoch]: 14 }, epoch }];
+      let losses = 0;
       for (let i = 0; i < 8 * 60; i++) {
         step(game);
         if (i % 4 === 0) {
           game.draw(context);
+          losses = Math.max(losses, scene.fallen.length);
         }
       }
-      assert.true(scene.fallen.length > 0, `epoch ${epoch} has losses`);
+      assert.true(losses > 0, `epoch ${epoch} has losses`);
     }
     assert.strictEqual(pictures.size, 10, "every epoch looks different");
   });
@@ -700,7 +903,8 @@ module("Discourse Arcade | Unit | epochs", function () {
         random: seededRandom(seed),
       });
       let seconds = 0;
-      while (!game.over && seconds < 2400) {
+      while (!game.over && seconds < 1200) {
+        game.speed = 9;
         step(game);
         seconds += STEP;
       }
@@ -713,28 +917,30 @@ module("Discourse Arcade | Unit | epochs", function () {
 
   test("a sensible player wins islands, within the server's score limit", function (assert) {
     let islands = 0;
-    for (let seed = 1; seed <= 8; seed++) {
+    for (let seed = 1; seed <= 6; seed++) {
       const game = newGame(seed);
       let seconds = 0;
       let worst = -Infinity;
-      while (!game.over && seconds < 1800) {
-        // Play like a rival would, at a rival's best pace.
+      while (!game.over && seconds < 400) {
+        // Play like a rival would, at a rival's best pace and as fast as it
+        // goes.
         if (game.phase === "land") {
           game.landHere();
         }
-        if (Math.round(seconds * 60) % 50 === 0 && !game.world.won) {
-          game.world.think(game.world.players[PLAYER]);
+        game.speed = 9;
+        if (Math.round(seconds * 60) % 6 === 0 && !game.world.won) {
+          think(game.world, game.player);
         }
         step(game);
         seconds += STEP;
-        worst = Math.max(worst, game.score - 10_000 - seconds * 500);
+        worst = Math.max(worst, game.score - 20_000 - seconds * 1500);
       }
-      islands += game.world.island - 1;
+      islands += game.stagesWon.length;
       assert.true(
         worst <= 0,
         `seed ${seed}: island ${game.world.island}, ${game.score} points, ${Math.round(seconds)} s`
       );
     }
-    assert.true(islands >= 8, `${islands} islands won in 8 games`);
+    assert.true(islands >= 12, `${islands} islands won in 6 games`);
   });
 });

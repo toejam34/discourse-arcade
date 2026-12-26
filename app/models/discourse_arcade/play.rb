@@ -34,15 +34,17 @@ module DiscourseArcade
       updated == 1
     end
 
-    # Stages are won one after the other, and each of them once in a game.
+    # Stages are won in the order that the game allows, each of them once.
     # The total is what the whole game is worth so far.
     def finish_stage(stage, score, total)
       now = Time.zone.now
       return false if finished_at || !believable?(score, now) || !believable?(total, now)
-      return false if !Games.find(game_key).stage?(stage)
 
-      done = StageScore.where(play_id: id)
-      return false if stage > 1 && !done.exists?(stage: stage - 1)
+      game = Games.find(game_key)
+      return false if !game.stage?(stage)
+
+      before = game.stages_before(stage)
+      return false if StageScore.where(play_id: id, stage: before).count < before.size
 
       result =
         StageScore.insert_all(

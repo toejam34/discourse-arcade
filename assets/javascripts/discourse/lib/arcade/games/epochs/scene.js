@@ -43,7 +43,27 @@ const EXPLOSION_SECONDS = 0.7;
 const CLOUD_SECONDS = 3.2;
 const MOST_PUFFS = 220;
 // How many figures of each kind fit; larger groups are shown at this size.
-const ROOM = { idle: 18, research: 8, mine: 8, make: 8, build: 8 };
+const ROOM = { idle: 18, research: 8, mine: 8, make: 8, build: 8, guard: 10 };
+// Where the men with defences stand, in front of each building.
+const POSTS = {
+  tower: [
+    [-66, 34],
+    [66, 34],
+    [-36, 42],
+    [38, 42],
+  ],
+  mine: [
+    [-42, 34],
+    [46, 30],
+  ],
+  factory: [
+    [-48, 34],
+    [48, 34],
+    [0, 40],
+  ],
+  lab: [[46, 32]],
+};
+const PLACES = { tower: TOWER, ...SITES };
 
 const between = (low, high) => low + Math.random() * (high - low);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -90,8 +110,9 @@ export default class Scene {
     preload(["fire", "machines", "machines-tint"]);
   }
 
+  // If there is a fight here.
   get besieged() {
-    return this.sector.sieges.length > 0;
+    return this.world.isContested(this.sector);
   }
 
   get besiegers() {
@@ -109,7 +130,7 @@ export default class Scene {
   show(world, sector, time) {
     const dt = Math.min(Math.max(time - (this.time ?? time), 0), 0.1);
     this.time = time;
-    const { epoch } = world.players[sector.owner ?? 0];
+    const { epoch } = sector;
 
     if (this.sector !== sector) {
       this.enter(world, sector, epoch);
@@ -122,7 +143,7 @@ export default class Scene {
     this.world = world;
 
     world.sectors
-      .filter(({ sieges }) => sieges.length)
+      .filter((other) => world.isBesieged(other))
       .forEach((attacked) => this.scorched.add(attacked));
     if (sector.struckAt !== this.struckAt) {
       this.struckAt = sector.struckAt;
@@ -164,6 +185,9 @@ export default class Scene {
 
   changeOwner(owner) {
     this.people = this.people.filter((man) => {
+      if (owner === null && man.role === "siege") {
+        return true;
+      }
       if (man.owner !== owner) {
         this.fall(man);
         return false;
@@ -174,7 +198,7 @@ export default class Scene {
     });
     this.owner = owner;
     if (owner !== null) {
-      this.risen = 0;
+      this.risen = 0.7;
       this.cheerUntil = this.time + 2.5;
     }
   }
@@ -215,7 +239,12 @@ export default class Scene {
       const wanted =
         sector.owner === null
           ? 0
-          : Math.min(Math.ceil(sector[role] - 0.05), ROOM[role] ?? armyRoom);
+          : Math.min(
+              role === "guard"
+                ? sector.guards.length
+                : Math.ceil(sector[role] - 0.05),
+              ROOM[role] ?? armyRoom
+            );
       const group = this.group(role);
       spare.push(...group.slice(wanted));
       for (let i = group.length; i < wanted; i++) {
@@ -247,6 +276,8 @@ export default class Scene {
     });
 
     this.handOut(this.group("army"), sector.army, sector.arms);
+    const { guards } = sector;
+    this.group("guard").forEach((man, index) => (man.weapon = guards[index]));
     sector.sieges.forEach(({ owner, men, arms }) =>
       this.handOut(this.group("siege", owner), men, arms)
     );
@@ -316,7 +347,7 @@ export default class Scene {
   fall(man) {
     this.fallen.push({
       ...man,
-      epoch: this.world.players[man.owner].epoch,
+      epoch: this.epochOf(man),
       weapon: this.weaponOf(man),
       since: this.time,
     });
@@ -340,27 +371,21 @@ export default class Scene {
 
   // --- who carries what ---
 
-  // The epoch of what a man fights with, or -1 for bare hands. His clothes are
-  // always those of the epoch that his tribe has reached.
-  weaponOf(man) {
-    if (man.role !== "army" && man.role !== "siege") {
-      return -1;
-    }
-    return this.isDefending(man)
-      ? this.world.players[man.owner].defence
-      : man.weapon;
+  // Everyone wears what is worn where he comes from.
+  epochOf({ role, owner }) {
+    const force =
+      role === "siege" && this.sector.sieges.find((all) => all.owner === owner);
+    return (force || this.sector).epoch;
   }
 
-  // At home, soldiers use what was designed for defence, unless they carry
-  // something later.
-  isDefending(man) {
-    const { defence } = this.world.players[man.owner];
-    return (
-      man.role === "army" &&
-      this.besieged &&
-      defence >= 0 &&
-      defence >= man.weapon
-    );
+  // The epoch of what a man fights with, or -1 for bare hands.
+  weaponOf(man) {
+    return ["army", "siege", "guard"].includes(man.role) ? man.weapon : -1;
+  }
+
+  // Men on the turrets use what was designed for defence.
+  isDefending({ role }) {
+    return role === "guard";
   }
 
   fightOf(man) {
@@ -377,12 +402,26 @@ export default class Scene {
     return FIELD.top + share * (this.floor - FIELD.top);
   }
 
+  // Attackers come from the right. Two armies that meet on empty land share it.
+  isOnTheLeft({ role, owner }) {
+    return (
+      role !== "siege" ||
+      (this.owner === null && this.sector.sieges[0]?.owner === owner)
+    );
+  }
+
   goal(man) {
     if (man.leaving) {
       return [man.leaving < 0 ? WEST - 20 : EAST + 20, man.y];
     }
+    if (man.role === "guard") {
+      return this.postOf(man);
+    }
     man.spot ??= this.spotFor(man);
-    if (man.role === "siege" || (man.role === "army" && this.besieged)) {
+    if (
+      (man.role === "siege" && this.besieged) ||
+      (man.role === "army" && this.besieged)
+    ) {
       return this.battlePlace(man);
     }
     if (man.role === "idle" && this.besieged) {
@@ -390,6 +429,19 @@ export default class Scene {
       return [FIELD.left - 10 + (man.spot[0] - FIELD.left) * 0.16, man.spot[1]];
     }
     return man.spot;
+  }
+
+  // Every defence has its own place on one of the buildings.
+  postOf(man) {
+    const posts = Object.entries(this.sector.turrets).flatMap(
+      ([name, turrets]) =>
+        turrets.map((_, index) => {
+          const [dx, dy] = POSTS[name][index];
+          return [PLACES[name].x + dx, PLACES[name].y + dy];
+        })
+    );
+    const index = this.group("guard").indexOf(man);
+    return posts[index] ?? [TOWER.x, TOWER.y + 45];
   }
 
   spotFor({ role }) {
@@ -411,7 +463,7 @@ export default class Scene {
     if (role === "build") {
       return around(this.site, 62);
     }
-    if (role === "army") {
+    if (role === "army" || role === "siege") {
       return [FIELD.right, FIELD.top + 40];
     }
     return [between(FIELD.left, 520), this.row(between(0, 1))];
@@ -427,7 +479,9 @@ export default class Scene {
       man.laneY = FIELD.top + (man.lane * deep) / (lanes - 1) + man.sway * 0.5;
     };
     const army = this.group("army");
-    army.forEach((man, index) => {
+    const { besiegers } = this;
+    const resting = this.besieged ? army : [...army, ...besiegers];
+    resting.forEach((man, index) => {
       place(man, index);
       if (!this.besieged) {
         man.spot = [
@@ -436,11 +490,15 @@ export default class Scene {
         ];
       }
     });
-    this.besiegers.forEach(place);
+    if (this.besieged) {
+      const left = besiegers.filter((man) => this.isOnTheLeft(man));
+      left.forEach(place);
+      besiegers.filter((man) => !left.includes(man)).forEach(place);
+    }
   }
 
   battlePlace(man) {
-    const defenders = this.group("army");
+    const defenders = this.owner === null ? [man] : this.group("army");
     const ranges = [...defenders.slice(0, 1), ...this.besiegers.slice(0, 1)]
       .map((other) => this.fightOf(other).range)
       .sort((a, b) => a - b);
@@ -450,7 +508,7 @@ export default class Scene {
     const step = gap / 2 + man.rank * 21 + (man.lane % 2) * 8 + man.sway;
     return [
       Math.min(
-        Math.max(middle + (man.role === "siege" ? step : -step), 20),
+        Math.max(middle + (this.isOnTheLeft(man) ? -step : step), 20),
         WIDTH - 20
       ),
       man.laneY,
@@ -517,10 +575,7 @@ export default class Scene {
         return;
       }
       man.flip = man.x > middle;
-      const empty = mining && this.sector.deposit <= 0;
-      if (empty) {
-        man.pose = "stand";
-      } else if (man.wait <= 0) {
+      if (man.wait <= 0) {
         man.wait = between(0.35, 0.6);
         man.pose = man.pose === "hit" ? "lift" : "hit";
         if (man.pose === "hit") {
@@ -538,7 +593,10 @@ export default class Scene {
           man.flip = !man.flip;
         }
       }
-    } else if (man.role === "army" && !this.besieged) {
+    } else if (man.role === "guard" && !this.besieged) {
+      man.flip = man.x < TOWER.x;
+      man.pose = "defendRest";
+    } else if (["army", "siege"].includes(man.role) && !this.besieged) {
       // Drill: the whole army takes aim together now and then.
       man.flip = false;
       const armed = man.weapon >= 0;
@@ -561,22 +619,27 @@ export default class Scene {
       }
       return true;
     });
-    if (!this.besieged || this.owner === null) {
+    if (!this.besieged) {
       return;
     }
 
-    const defenders = this.group("army");
+    const guards = this.group("guard");
     const { besiegers } = this;
-    defenders.forEach((man) => this.strike(man, besiegers, dt));
-    besiegers.forEach((man) => this.strike(man, defenders, dt));
+    const left = [
+      ...this.group("army"),
+      ...besiegers.filter((man) => this.isOnTheLeft(man)),
+    ];
+    const right = besiegers.filter((man) => !this.isOnTheLeft(man));
+    left.forEach((man) => this.strike(man, right, dt));
+    guards.forEach((man) => this.strike(man, right, dt));
+    right.forEach((man) => this.strike(man, left.length ? left : guards, dt));
 
-    // The tower defends itself with the latest design.
+    // Those inside throw what they can find.
     this.towerWait = (this.towerWait ?? 0) - dt;
-    const target = pick(besiegers);
-    const { defence } = this.world.players[this.owner];
-    if (target && this.towerWait <= 0 && this.sector.tower > 1) {
+    const target = pick(right);
+    if (target && this.towerWait <= 0 && this.owner !== null) {
       this.towerWait = between(0.5, 1.2);
-      const { shot, tower } = DEFEND[Math.max(defence, 0)];
+      const { shot, tower } = DEFEND[Math.max(...this.sector.guards, 0)];
       if (tower === "oil") {
         this.pour();
       }
@@ -628,24 +691,25 @@ export default class Scene {
   // The machines of both sides, a few men to each. side is the direction in
   // which a tribe attacks.
   heavies() {
-    if (this.owner === null) {
-      return [];
-    }
+    const home = {
+      owner: this.owner,
+      arms: this.sector.arms,
+      targets: this.besiegers,
+      side: 1,
+    };
     const groups = [
-      {
-        owner: this.owner,
-        role: "army",
-        arms: this.sector.arms,
-        targets: this.besiegers,
-        side: 1,
-      },
-      ...this.sector.sieges.map(({ owner, arms }) => ({
-        owner,
-        role: "siege",
-        arms,
-        targets: this.group("army"),
-        side: -1,
-      })),
+      ...(this.owner === null ? [] : [home]),
+      ...this.sector.sieges.map(({ owner, arms }) => {
+        const left = this.isOnTheLeft({ role: "siege", owner });
+        return {
+          owner,
+          arms,
+          targets: left
+            ? this.besiegers.filter((man) => man.owner !== owner)
+            : this.group("army"),
+          side: left ? 1 : -1,
+        };
+      }),
     ];
     return groups.flatMap((group) => {
       // Those with the latest weapons bring their machines.
@@ -710,7 +774,7 @@ export default class Scene {
     const defending = this.isDefending(man);
     const { rate, shot } = this.fightOf(man);
     const armed = this.weaponOf(man) >= 0;
-    man.flip = man.role === "siege";
+    man.flip = !this.isOnTheLeft(man);
     if (man.poseFor <= 0) {
       man.pose = armed ? (defending ? "defendAim" : "aim") : "lift";
     }
@@ -865,6 +929,13 @@ export default class Scene {
       const [dx, dy] = CHIMNEYS[this.look] ?? CHIMNEYS.any;
       this.smoke(SITES.factory.x + dx, SITES.factory.y + dy, 1, "120 116 112");
     }
+    Object.entries(SITES).forEach(([name, { x, y }]) => {
+      const { built, health } = this.sector;
+      const hurt = 1 - health[name] / this.world.maxHealth(this.sector);
+      if (built[name] >= 1 && hurt > 0.3 && chance(30 * hurt)) {
+        this.fire(x + between(-30, 30), y + between(-40, 0));
+      }
+    });
     const spots = [
       [-38, -24],
       [36, -14],
@@ -916,6 +987,7 @@ export default class Scene {
       ...machines
         .filter(({ kind }) => !flies(kind))
         .map((machine) => this.paintedMachine(context, machine)),
+      ...this.pit(context),
       ...this.launcher(context),
       ...this.buildings(context, colour),
     ]
@@ -954,11 +1026,14 @@ export default class Scene {
   }
 
   // The tower, and what the builders have put up around it so far.
-  buildings(context, colour) {
-    if (this.owner === null) {
+  buildings(context, tribe) {
+    const { built, health, claim, claimant } = this.sector;
+    // An army puts up a tower on empty land.
+    const claiming = this.owner === null && claim > 0;
+    if (this.owner === null && !claiming) {
       return [];
     }
-    const { built } = this.sector;
+    const colour = claiming ? this.colours[claimant] : tribe;
     const paint = (name, sheet, frame, { x, y }, share, height) => ({
       y: y + 24,
       paint: () => {
@@ -979,11 +1054,12 @@ export default class Scene {
     });
 
     // The damage shows in three stages.
-    const health = this.scorched.has(this.sector)
-      ? this.sector.tower / this.world.maxTower(this.sector)
-      : 1;
-    this.damage = health > 0.66 ? 0 : health > 0.33 ? 1 : 2;
-    const rise = 1 - (1 - this.risen) ** 2;
+    const left =
+      this.scorched.has(this.sector) && !claiming
+        ? health.tower / this.world.maxHealth(this.sector)
+        : 1;
+    this.damage = left > 0.66 ? 0 : left > 0.33 ? 1 : 2;
+    const rise = claiming ? claim * 0.7 : 1 - (1 - this.risen) ** 2;
     return [
       paint("tower", SHEETS.tower, this.damage, TOWER, rise, TOWER_HEIGHT),
       ...Object.keys(SITES)
@@ -991,6 +1067,33 @@ export default class Scene {
         .map((name) =>
           paint(name, SHEETS.site, 0, SITES[name], built[name], SITE_HEIGHT)
         ),
+    ];
+  }
+
+  // Before there is a mine, miners dig an open pit.
+  pit(context) {
+    const { sector } = this;
+    const { x, y } = SITES.mine;
+    if (sector.mine < 1 || sector.built.mine > 0) {
+      return [];
+    }
+    return [
+      {
+        y: y - 30,
+        paint: () => {
+          const ring = (width, colour, drop = 0) => {
+            context.fillStyle = colour;
+            context.beginPath();
+            context.ellipse(x, y + drop, width, width * 0.5, 0, 0, Math.PI * 2);
+            context.fill();
+          };
+          ring(58, "rgb(60 38 20 / 45%)", 5);
+          ring(52, "#8d6a43");
+          ring(46, "#5d4128", 2);
+          ring(36, "#3a2716", 5);
+          ring(24, "#1d130b", 8);
+        },
+      },
     ];
   }
 
@@ -1020,15 +1123,15 @@ export default class Scene {
 
   // A tribe with the nuclear missile keeps it ready next to the camp.
   launcher(context) {
-    const player = this.world.players[this.owner];
     if (
       this.owner === null ||
-      !player.weapons.includes(NUCLEAR) ||
+      !this.world.isDesigned(this.sector, "weapon", NUCLEAR) ||
       this.besieged
     ) {
       return [];
     }
     const y = FIELD.top - 22;
+    const ready = this.world.available(this.sector, "weapon", NUCLEAR) >= 1;
     return [
       {
         y,
@@ -1037,7 +1140,7 @@ export default class Scene {
             context,
             art("machines", this.colours[this.owner]),
             SHEETS.machines,
-            MACHINES.launcher[this.world.canLaunch(player) ? 0 : 1],
+            MACHINES.launcher[ready ? 0 : 1],
             470,
             y,
             { scale: MACHINE_SCALE }
@@ -1085,9 +1188,9 @@ export default class Scene {
   }
 
   paintMan(context, man) {
-    const { x, owner, walking, stride } = man;
+    const { x, walking, stride } = man;
     const cheering =
-      this.time < this.cheerUntil && owner === this.owner && !walking;
+      this.time < this.cheerUntil && man.owner === this.owner && !walking;
     const frames = POSES[cheering ? "cheer" : man.pose];
     // Fade in and out at the edge of the land.
     context.globalAlpha = Math.max(
@@ -1103,14 +1206,16 @@ export default class Scene {
           : 1;
     this.paintFigure(context, frames[step % frames.length], {
       ...man,
-      epoch: this.world.players[owner].epoch,
+      epoch: this.epochOf(man),
       weapon: this.weaponOf(man),
     });
     context.globalAlpha = 1;
   }
 
-  paintFigure(context, frame, { epoch, weapon, owner, x, y, flip }) {
+  paintFigure(context, frame, { epoch: worn, weapon, owner, x, y, flip }) {
     const colour = this.colours[owner];
+    // Nobody carries something from the future in old clothes.
+    const epoch = Math.max(worn, weapon);
     const armed = figure(epoch, weapon, frame);
     const sheet = art(armed.sheet, colour);
     // Until his own sheet has loaded, he looks like the others of his epoch.

@@ -2,6 +2,8 @@ import { i18n } from "discourse-i18n";
 import { asset } from "../asset.js";
 import { recordedSong } from "../songs/recorded.js";
 import { art, drawFrame, makeCanvas, preload, SHEETS } from "./epochs/art.js";
+import { drawElement } from "./epochs/elements.js";
+import Panel, { PAGES } from "./epochs/panel.js";
 import Scene, { preloadLands } from "./epochs/scene.js";
 import { MACHINES, POSES } from "./epochs/soldiers.js";
 import Voices from "./epochs/voices.js";
@@ -9,20 +11,17 @@ import World, {
   armedMen,
   BUILDINGS,
   DESIGNS,
-  epochOf,
+  ELEMENTS,
   EPOCHS_AHEAD,
   ISLANDS_PER_EPOCH,
-  JOBS,
   LAST_EPOCH,
   LAST_ISLAND,
   LEADERS,
   listArms,
-  NUCLEAR,
-  NUKE_COST,
   PLAYER,
 } from "./epochs/world.js";
 
-// Epochs: lead a tribe, dig up minerals, design your way through the
+// Epochs: lead a tribe, dig up elements, design your way through the
 // ages and conquer one island after another.
 const COLUMNS = 4;
 const ROWS = 4;
@@ -47,7 +46,12 @@ const CHOOSE_LAND_SECONDS = 15;
 // Every epoch brings this many men, to share out over its islands.
 const MEN_PER_EPOCH = 100;
 const FEWEST_MEN = 5;
-const SPEEDS = 2;
+const SPEEDS = [1, 3, 9];
+// Nobody fights the last battle alone.
+const FEWEST_LAST_MEN = 20;
+// Those who live in the last epoch when an island is won sleep until the last
+// battle, but not all of them wake up.
+const SLEEPERS = 0.5;
 
 const COLOURS = {
   panel: "#23262d",
@@ -105,6 +109,8 @@ const WEAPONS = [
   },
 ];
 const ALARMS = ["attacked", "incoming"];
+// What needs the player's attention at once.
+const SLOW_DOWN = ["attacked", "incoming", "crumbling"];
 const FONT = "'Barlow Condensed', system-ui, sans-serif";
 
 function recording(file) {
@@ -128,6 +134,12 @@ function within(point, { x, y, width, height }) {
   );
 }
 
+// All islands of the epoch that starts with this one.
+function islandsWith(first) {
+  const count = Math.min(ISLANDS_PER_EPOCH, LAST_ISLAND - first + 1);
+  return Array.from({ length: count }, (_, index) => first + index);
+}
+
 export default class Epochs {
   static music = recordedSong("epochs-music", { bars: 64, bpm: 170 });
   static usesPointer = true;
@@ -138,18 +150,18 @@ export default class Epochs {
     ArrowRight: "right",
     ArrowUp: "up",
     ArrowDown: "down",
-    Digit1: "research",
-    Digit2: "mine",
-    Digit3: "make",
-    Digit4: "build",
-    Digit5: "army",
-    KeyQ: "research:less",
-    KeyW: "mine:less",
-    KeyE: "make:less",
-    KeyR: "build:less",
-    KeyT: "army:less",
+    Digit1: "page:design",
+    Digit2: "page:mine",
+    Digit3: "page:build",
+    Digit4: "page:make",
+    Digit5: "page:defend",
+    Digit6: "page:army",
+    KeyE: "more",
+    KeyQ: "less",
     KeyX: "rest",
     KeyD: "design",
+    KeyM: "mend",
+    KeyI: "island",
     KeyS: "speed",
     Space: "send",
     KeyF: "special",
@@ -179,6 +191,13 @@ export default class Epochs {
     this.stagesWon = [];
     this.speed = 1;
     this.menLeft = MEN_PER_EPOCH;
+    // Men in suspended animation, for the last battle.
+    this.sleepers = 0;
+    // The islands of this epoch that are still to be won, in any order, and what
+    // they look like.
+    this.islands = islandsWith(1);
+    this.charts = new Map();
+    this.panelPages = new Panel(this);
     // Not the random numbers of the game itself: what people say must not change
     // how it goes.
     this.voices = new Voices();
@@ -195,7 +214,7 @@ export default class Epochs {
     this.choosing = 0;
     this.waited = 0;
     preload(["leaders"]);
-    this.startIsland(1);
+    this.startIsland(this.islands[0]);
   }
 
   get score() {
@@ -210,17 +229,6 @@ export default class Epochs {
 
   get canCommand() {
     return this.selected?.owner === PLAYER;
-  }
-
-  get rows() {
-    const jobs =
-      this.phase === "land"
-        ? ["land"]
-        : JOBS.filter((job) => this.world.canDo(this.selected, job));
-    return jobs.map((job, index) => ({
-      job,
-      y: this.orders.y + index * this.orders.row,
-    }));
   }
 
   get leaderButtons() {
@@ -241,12 +249,14 @@ export default class Epochs {
     }));
   }
 
-  get designCards() {
+  // What this land has in store, below the view.
+  get stockCards() {
     const { x, y, width, height } = this.cards;
-    const gap = 8;
-    const wide = (width - gap * (DESIGNS.length - 1)) / DESIGNS.length;
-    return DESIGNS.map((kind, index) => ({
-      kind,
+    const names = Object.keys(this.selected.elements);
+    const gap = 6;
+    const wide = (width - gap * (names.length - 1)) / names.length;
+    return names.map((name, index) => ({
+      name,
       x: x + index * (wide + gap),
       y,
       width: wide,
@@ -261,39 +271,44 @@ export default class Epochs {
     if (this.phase === "land") {
       return this.landButtons;
     }
-    if (!this.canCommand) {
-      return [this.speedButton, ...this.acceptButton, ...this.offerButton];
-    }
-
-    return [
-      this.speedButton,
-      ...this.acceptButton,
-      ...this.rows.flatMap((row) =>
-        this.stepper(row, this.selected[row.job] < 1, this.selected.idle < 1)
-      ),
-      {
-        action: "send",
-        label:
-          this.sending === "army"
-            ? text("choose_target")
-            : text("send", { count: Math.floor(this.selected.army) }),
-        note: this.armsNote,
-        ...this.sendAt,
-        strong: true,
-        off: this.selected.army < 1,
-      },
-      ...this.missileButton,
-    ];
+    const always = [this.speedButton, ...this.acceptButton];
+    return this.canCommand
+      ? [...always, ...this.panelPages.buttons]
+      : [...always, ...this.fieldButton, ...this.treatyButton];
   }
 
-  // Which weapons the army of this land really carries: "12 Pike · 3 Unarmed".
+  // The men of the player in the selected land, at home or in the field.
+  get force() {
+    return this.world.forceIn(this.selected, PLAYER);
+  }
+
+  get sendButton() {
+    const men = Math.floor(this.force?.men ?? 0);
+    return {
+      action: "send",
+      label:
+        this.sending === "army"
+          ? text("choose_target")
+          : text(this.canCommand ? "send" : "move", { count: men }),
+      note: this.armsNote,
+      ...this.sendAt,
+      strong: true,
+      off: men < 1,
+    };
+  }
+
+  get fieldButton() {
+    return this.force ? [this.sendButton] : [];
+  }
+
+  // Which weapons the army really carries: "12 Pike · 3 Unarmed".
   get armsNote() {
-    const { army, arms } = this.selected;
-    return [...listArms(arms), [-1, army - armedMen(arms)]]
-      .map(([level, men]) => [level, Math.round(men)])
-      .filter(([, men]) => men > 0)
+    const { men, arms } = this.force ?? { men: 0, arms: {} };
+    return [...listArms(arms), [-1, men - armedMen(arms)]]
+      .map(([level, count]) => [level, Math.round(count)])
+      .filter(([, count]) => count > 0)
       .slice(0, 3)
-      .map(([level, men]) => `${men} ${text(`arms.${level}`)}`)
+      .map(([level, count]) => `${count} ${text(`arms.${level}`)}`)
       .join(" · ");
   }
 
@@ -301,6 +316,7 @@ export default class Epochs {
     return {
       action: "speed",
       label: text("speed", { speed: this.speed }),
+      pressed: this.speed > 1,
       x: this.view.x + 144,
       y: this.view.y + 12,
       width: 46,
@@ -310,38 +326,41 @@ export default class Epochs {
   }
 
   get landButtons() {
-    const [row] = this.rows;
-    return [
-      ...this.stepper(
-        row,
-        this.landing <= FEWEST_MEN,
-        this.landing >= this.menLeft
-      ),
-      { action: "send", label: text("land"), ...this.sendAt, strong: true },
-    ];
-  }
-
-  get missileButton() {
-    const { player, world } = this;
-    if (!player.weapons.includes(NUCLEAR)) {
-      return [];
-    }
-    const ready = world.canLaunch(player);
+    const { x, y, width, row, button } = this.orders;
+    const square = { width: button + 10, height: button };
+    const others = this.islands.length > 1;
     return [
       {
-        action: "special",
-        label:
-          this.sending === "missile"
-            ? text("choose_strike")
-            : world.time < player.nukeFrom
-              ? text("missile_wait", {
-                  seconds: Math.ceil(player.nukeFrom - world.time),
-                })
-              : text("missile", { cost: NUKE_COST }),
-        ...this.specialAt,
-        alarm: true,
-        off: !ready,
+        action: "land:less",
+        label: "−",
+        x: x + width - square.width * 2 - 6,
+        y,
+        off: this.landing <= FEWEST_MEN,
+        ...square,
       },
+      {
+        action: "land:more",
+        label: "+",
+        x: x + width - square.width,
+        y,
+        off: this.landing >= this.menLeft,
+        ...square,
+      },
+      ...(others
+        ? [
+            {
+              action: "island",
+              label: text("other_island", { count: this.islands.length }),
+              x,
+              y: y + row * 2,
+              width,
+              height: this.sendAt.height,
+              alarm: false,
+              wide: true,
+            },
+          ]
+        : []),
+      { action: "send", label: text("land"), ...this.sendAt, strong: true },
     ];
   }
 
@@ -349,8 +368,7 @@ export default class Epochs {
   get suitor() {
     const { world, player } = this;
     return world.players.find(
-      (rival) =>
-        world.time < rival.offersUntil && world.canOffer(player, rival)
+      (rival) => world.time < rival.offersUntil && world.canOffer(player, rival)
     );
   }
 
@@ -373,68 +391,110 @@ export default class Epochs {
     ];
   }
 
-  get offerButton() {
+  // Offers an alliance to whoever lives here, or ends the one there is.
+  get treatyButton() {
     const { owner } = this.selected;
     const { player, world } = this;
+    if (owner === null) {
+      return [];
+    }
+    if (player.ally === owner) {
+      return [
+        {
+          action: "special",
+          label: text("break_alliance"),
+          ...this.specialAt,
+          alarm: true,
+        },
+      ];
+    }
     const alive = world.players.filter(({ id }) => world.isAlive(id));
     // With only one rival left there is nobody to fight together.
-    if (owner === null || player.ally === owner || alive.length <= 2) {
+    if (alive.length <= 2) {
       return [];
     }
     return [
       {
         action: "special",
         label: text("offer"),
-        ...this.sendAt,
+        ...this.specialAt,
         strong: true,
         off: !world.canOffer(player, world.players[owner]),
       },
     ];
   }
 
-  // The two buttons that take a man off or put one on.
-  stepper({ job, y }, least, most) {
-    const { x, width, button: size } = this.orders;
-    const right = x + width;
-    const square = { width: size + 10, height: size };
-    return [
-      {
-        action: `${job}:less`,
-        label: "−",
-        x: right - square.width * 2 - 6,
-        y,
-        off: least,
-        ...square,
-      },
-      {
-        action: `${job}:more`,
-        label: "+",
-        x: right - square.width,
-        y,
-        off: most,
-        ...square,
-      },
-    ];
+  // Shares the men out over the islands that are left in this epoch.
+  get shareOfMen() {
+    return Math.ceil(this.menLeft / this.islands.length);
+  }
+
+  // Those who have not been put to sleep yet when the last enemy falls.
+  get nightcap() {
+    const { world } = this;
+    return world.finale
+      ? 0
+      : Math.floor(
+          world
+            .owned(PLAYER)
+            .filter(({ epoch }) => epoch === LAST_EPOCH)
+            .reduce((sum, sector) => sum + world.men(sector), 0) * SLEEPERS
+        );
+  }
+
+  tabAt(index) {
+    const { x, y, width, height } = this.tabs;
+    const wide = (width - 8) / 3;
+    return {
+      x: x + (index % 3) * (wide + 4),
+      y: y + Math.floor(index / 3) * (height + 4),
+      width: wide,
+      height,
+    };
   }
 
   layOut() {
     const { portrait, width, height } = this;
+    // row, tile, site: how far apart the lines on the panel are. gap is what
+    // lines with two texts need on top, and head is for the name of a design.
     if (portrait) {
-      this.view = { x: 0, y: 0, width, height: 420 };
-      this.cards = { x: 8, y: 426, width: 624, height: 74 };
-      this.map = { x: 8, y: 508, width: 272, height: 218 };
-      this.info = { x: 14, y: 736, width: 260 };
-      this.orders = { x: 294, y: 508, width: 338, row: 62, button: 56 };
-      this.sendAt = { x: 294, y: 818, width: 338, height: 56 };
-      this.specialAt = { x: 294, y: 880, width: 338, height: 52 };
+      this.view = { x: 0, y: 0, width, height: 360 };
+      this.cards = { x: 8, y: 366, width: 624, height: 62 };
+      this.map = { x: 8, y: 436, width: 250, height: 200 };
+      this.info = { x: 10, y: 646, width: 246 };
+      this.tabs = { x: 268, y: 436, width: 364, height: 44 };
+      this.orders = {
+        x: 270,
+        y: 540,
+        width: 360,
+        row: 54,
+        button: 48,
+        gap: 6,
+        head: 52,
+        tile: 72,
+        site: 58,
+      };
+      this.sendAt = { x: 270, y: 828, width: 360, height: 52 };
+      this.specialAt = { x: 270, y: 886, width: 360, height: 46 };
     } else {
       this.view = { x: 256, y: 0, width: width - 256, height };
-      this.cards = { x: 266, y: 556, width: 684, height: 76 };
-      this.map = { x: 8, y: 8, width: 240, height: 186 };
-      this.info = { x: 12, y: 202, width: 232 };
-      this.orders = { x: 12, y: 346, width: 232, row: 39, button: 34 };
-      this.sendAt = { x: 12, y: 542, width: 232, height: 44 };
-      this.specialAt = { x: 12, y: 591, width: 232, height: 40 };
+      this.cards = { x: 266, y: 570, width: 684, height: 62 };
+      this.map = { x: 8, y: 8, width: 240, height: 166 };
+      this.info = { x: 12, y: 180, width: 232 };
+      this.tabs = { x: 10, y: 286, width: 236, height: 27 };
+      this.orders = {
+        x: 12,
+        y: 352,
+        width: 232,
+        row: 37,
+        button: 32,
+        gap: 9,
+        head: 40,
+        tile: 52,
+        site: 40,
+      };
+      this.sendAt = { x: 12, y: 548, width: 232, height: 44 };
+      this.specialAt = { x: 12, y: 596, width: 232, height: 38 };
     }
   }
 
@@ -442,56 +502,76 @@ export default class Epochs {
     return TRIBES[this.world.players[id].leader];
   }
 
+  // Every island looks the same when the player comes back to it.
   startIsland(island) {
-    this.world = new World({
-      island,
-      random: this.random,
-      leader: this.choosing ?? 0,
-      onEvent: (event, about) => this.announce(event, about),
-    });
-    this.scene = new Scene({
-      ...(this.portrait
-        ? { left: 32, top: 78, bottom: 498 }
-        : { left: 0, top: 0, bottom: 546 }),
-      colours: this.world.players.map(({ leader }) => TRIBES[leader].cloth),
-    });
+    const known = this.charts.get(island);
+    this.world = known?.world ?? this.discover(island);
+    this.scene = known?.scene ?? this.makeScene();
+    this.charts.set(island, { world: this.world, scene: this.scene });
     this.nextIslandIn = null;
     this.sending = null;
     this.following = null;
     this.repeating = null;
     this.waited = 0;
-    this.shapeLand();
+    if (!known) {
+      this.shapeLand();
+    }
     this.selected = this.world.owned(PLAYER)[0];
-    // Share the men out over the islands that are left in this epoch.
-    const islands = ISLANDS_PER_EPOCH - ((island - 1) % ISLANDS_PER_EPOCH);
-    this.landing =
-      island === LAST_ISLAND ? this.menLeft : Math.ceil(this.menLeft / islands);
+    this.landing = this.shareOfMen;
     this.selected.idle = this.landing;
+    this.panelPages.page = this.world.finale ? "army" : "design";
     preloadLands(island);
     this.preloadEpoch();
+  }
+
+  // On to the next of the islands that can be chosen.
+  changeIsland() {
+    const { islands, world } = this;
+    const next = islands.indexOf(world.island) + 1;
+    this.startIsland(islands[next % islands.length]);
+  }
+
+  discover(island) {
+    return new World({
+      island,
+      random: this.random,
+      leader: this.choosing ?? 0,
+      onEvent: (event, about) => this.announce(event, about),
+    });
+  }
+
+  makeScene() {
+    return new Scene({
+      ...(this.portrait
+        ? { left: 32, top: 108, bottom: 468 }
+        : { left: 0, top: 0, bottom: 560 }),
+      colours: this.world.players.map(({ leader }) => TRIBES[leader].cloth),
+    });
   }
 
   // Fetches what this epoch and the next one look like.
   preloadEpoch() {
     const { epoch } = this.player;
+    const { startEpoch } = this.world;
     this.preloaded = epoch;
-    [epoch - 1, epoch, epoch + 1]
-      .filter((other) => other >= 0 && other <= LAST_EPOCH)
-      .forEach((other) => {
-        const names = [`men-${other}`, `tower-${other}`];
-        Object.entries(BUILDINGS).forEach(([name, { from }]) => {
-          if (other >= from) {
-            names.push(`${name}-${other}`);
-          }
-        });
-        // Soldiers who still carry something older.
-        const { weapons, defence } = this.player;
-        [...weapons, defence]
-          .filter((level) => level >= 0 && level < other)
-          .filter((level) => other - level <= EPOCHS_AHEAD)
-          .forEach((level) => names.push(`men-${other}-${level}`));
-        preload(names.flatMap((name) => [name, `${name}-tint`]));
+    for (let other = startEpoch; other <= epoch + 1; other++) {
+      if (other > LAST_EPOCH) {
+        continue;
+      }
+      const names = [`men-${other}`, `tower-${other}`];
+      Object.entries(BUILDINGS).forEach(([name, { from }]) => {
+        if (other >= from) {
+          names.push(`${name}-${other}`);
+        }
       });
+      // Soldiers who still carry something older.
+      for (let level = startEpoch; level < other; level++) {
+        if (other - level <= EPOCHS_AHEAD) {
+          names.push(`men-${other}-${level}`);
+        }
+      }
+      preload(names.flatMap((name) => [name, `${name}-tint`]));
+    }
   }
 
   step(dt, { pressed, held = pressed, taps = [], down = false }) {
@@ -509,7 +589,7 @@ export default class Epochs {
     if (this.nextIslandIn !== null) {
       this.nextIslandIn -= dt;
       if (this.nextIslandIn <= 0) {
-        this.startIsland(this.world.island + (this.world.won ? 1 : 0));
+        this.startIsland(this.islands[0]);
         this.phase = "land";
       }
       return;
@@ -525,6 +605,7 @@ export default class Epochs {
       this.repeat(action, false);
     });
     this.stepRepeat(dt, held, down);
+    // An alarm in between makes the time go slowly again.
     for (let i = 0; i < this.speed; i++) {
       this.world.step(dt);
     }
@@ -540,6 +621,7 @@ export default class Epochs {
       this.earned = this.score;
       this.world.points = 0;
       this.bonus = 0;
+      this.charts.delete(this.world.island);
       if (this.menLeft < FEWEST_MEN) {
         this.endingIn = ENDING_SECONDS;
       } else {
@@ -565,16 +647,31 @@ export default class Epochs {
     this.earned += score;
     this.world.points = 0;
     this.stagesWon.push({ stage: island, score, total: this.earned });
+    this.sleepers += this.world.frozen + this.nightcap;
+    this.islands = this.islands.filter((other) => other !== island);
+    this.charts.delete(island);
     if (island === LAST_ISLAND) {
       this.endingIn = ISLAND_SECONDS;
     } else {
-      if (epochOf(island + 1) > epochOf(island)) {
-        this.menLeft += MEN_PER_EPOCH;
+      if (!this.islands.length) {
+        this.nextEpoch(island);
       }
       this.nextIslandIn = ISLAND_SECONDS;
     }
     this.say("victory");
     this.sound?.tone({ from: 392, to: 784, seconds: 0.7, type: "triangle" });
+  }
+
+  // The three islands of the next epoch, and the men for them.
+  nextEpoch(island) {
+    this.islands = islandsWith(
+      Math.ceil(island / ISLANDS_PER_EPOCH) * ISLANDS_PER_EPOCH + 1
+    );
+    this.charts.clear();
+    this.menLeft =
+      this.islands[0] === LAST_ISLAND
+        ? Math.max(this.menLeft + this.sleepers, FEWEST_LAST_MEN)
+        : this.menLeft + MEN_PER_EPOCH;
   }
 
   // --- choosing a leader and a first land ---
@@ -589,7 +686,9 @@ export default class Epochs {
     if (leader) {
       const tapped =
         point && this.leaderButtons.find((button) => within(point, button));
-      const digit = JOBS.findIndex((job) => pressed.has(job));
+      const digit = PAGES.slice(0, LEADERS.length).findIndex((page) =>
+        pressed.has(`page:${page}`)
+      );
       const move =
         (pressed.has("right") || pressed.has("down") ? 1 : 0) -
         (pressed.has("left") || pressed.has("up") ? 1 : 0);
@@ -617,9 +716,12 @@ export default class Epochs {
       this.landHere();
       return;
     }
-    ["left", "right", "up", "down"]
-      .filter((direction) => pressed.has(direction))
-      .forEach((direction) => this.moveSelection(direction));
+    [...pressed].forEach((action) => {
+      if (action !== "send") {
+        this.act(action);
+        this.repeat(action, false);
+      }
+    });
     if (pressed.has("send") || late) {
       this.landHere();
     }
@@ -627,7 +729,8 @@ export default class Epochs {
 
   pickLeader(index) {
     this.choosing = index;
-    this.startIsland(1);
+    this.charts.clear();
+    this.startIsland(this.islands[0]);
     this.phase = "land";
     this.leaderSays("cry", PLAYER);
     this.prepareVoices();
@@ -650,7 +753,7 @@ export default class Epochs {
   // --- holding a button or key ---
 
   repeat(action, byPointer) {
-    if (JOBS.includes(action.split(":")[0])) {
+    if (/(^|:)(more|less)$/.test(action)) {
       this.repeating = {
         action,
         byPointer,
@@ -694,26 +797,27 @@ export default class Epochs {
     if (this.clashIn > 0) {
       return;
     }
-    const { players, sectors } = this.world;
-    const siege = sectors
-      .flatMap(({ owner, sieges }) =>
-        sieges.map((attacker) => ({ defender: owner, attacker }))
-      )
-      .find(({ defender, attacker }) =>
-        [defender, attacker.owner].includes(PLAYER)
-      );
-    if (siege && this.sound) {
+    const { world } = this;
+    const field = world.sectors.find(
+      (sector) => world.isContested(sector) && world.forceIn(sector, PLAYER)
+    );
+    if (field && this.sound) {
       this.clashIn = 0.12 + this.random() * 0.25;
-      const [[carried] = [0]] = listArms(siege.attacker.arms);
-      const { defence } = players[siege.defender];
-      const level = this.random() < 0.5 ? carried : Math.max(defence, 0);
+      const { sieges, guards } = field;
+      const { arms } = sieges[Math.floor(this.random() * sieges.length)];
+      const [[carried] = [0]] = listArms(arms);
+      const level =
+        this.random() < 0.5 && guards.length ? Math.max(...guards) : carried;
       WEAPONS.find(({ from }) => level >= from).play(this.sound);
     }
   }
 
   // --- messages ---
 
-  announce(event, { rival, building } = {}) {
+  announce(event, { rival, building, level } = {}) {
+    if (SLOW_DOWN.includes(event)) {
+      this.speed = SPEEDS[0];
+    }
     if (ALARMS.includes(event)) {
       if (event === "attacked" && this.time < this.quietUntil) {
         return;
@@ -730,11 +834,11 @@ export default class Epochs {
       this.leaderSays("propose", rival);
     } else if (event === "allied" || event === "refused") {
       this.leaderSays(event === "allied" ? "accept" : "refuse", rival);
-    } else if (event === "lost" && building) {
+    } else if (event === "destroyed") {
       const named = Math.random() < BUILDING_LOST_CHANCE;
-      this.say(named ? `${building}_lost` : "lost");
+      this.say(named ? `${building}_lost` : "crumbling");
     } else {
-      this.say(event);
+      this.say(event, level);
     }
 
     if (event === "captured" && !this.world.isAlive(rival)) {
@@ -748,9 +852,9 @@ export default class Epochs {
   }
 
   // The staff of the player's leader report something.
-  say(event) {
+  say(event, level) {
     const { key } = LEADERS[this.player.leader];
-    this.utter(this.voices.staff(event, key, this.player[event]), PLAYER);
+    this.utter(this.voices.staff(event, key, level), PLAYER);
   }
 
   // Fetches what the staff could say next, so that they never speak too late.
@@ -798,9 +902,8 @@ export default class Epochs {
       this.repeat(button.action, true);
       return;
     }
-    const card = this.designCards.find((other) => within(point, other));
-    if (card) {
-      this.design(card.kind);
+    if (this.stockCards.some((other) => within(point, other))) {
+      this.act("page:mine");
       return;
     }
     const sector = this.sectorAt(point);
@@ -815,17 +918,11 @@ export default class Epochs {
     );
   }
 
-  design(kind) {
-    if (this.world.design(this.player, kind)) {
-      this.sound?.tone({ from: 660, seconds: 0.06, volume: 0.05 });
-    }
-  }
-
   choose(sector) {
     const { sending, world } = this;
     this.sending = null;
-    if (sending === "army" && this.canCommand) {
-      if (world.send(this.selected, sector)) {
+    if (sending === "army") {
+      if (world.send(this.selected, sector, PLAYER)) {
         this.following = world.marches.at(-1);
         this.sound?.tone({ from: 300, to: 420, seconds: 0.15 });
         return;
@@ -840,49 +937,67 @@ export default class Epochs {
   }
 
   act(action) {
-    const { world, selected } = this;
-    const [job, change] = action.split(":");
+    const { world, selected, panelPages: panel } = this;
+    const [what, change] = action.split(":");
+    let done = false;
 
     if (["left", "right", "up", "down"].includes(action)) {
       this.moveSelection(action);
-    } else if (job === "land") {
-      this.landing = Math.min(
-        Math.max(this.landing + (change === "less" ? -1 : 1), FEWEST_MEN),
-        this.menLeft
-      );
-      this.world.owned(PLAYER)[0].idle = this.landing;
     } else if (this.phase === "land") {
       if (action === "send") {
         this.landHere();
+      } else if (action === "island") {
+        this.changeIsland();
+        done = true;
+      } else if (what === "land" || action === "more" || action === "less") {
+        const less = action === "less" || change === "less";
+        this.landing = Math.min(
+          Math.max(this.landing + (less ? -1 : 1), FEWEST_MEN),
+          this.menLeft
+        );
+        world.owned(PLAYER)[0].idle = this.landing;
       }
     } else if (action === "accept") {
       if (this.suitor) {
         world.offerAlliance(this.player, this.suitor);
       }
     } else if (action === "speed") {
-      this.speed = (this.speed % SPEEDS) + 1;
-    } else if (action === "design") {
-      const open = DESIGNS.filter(
-        (kind) => !world.hasDesigned(this.player, kind)
-      );
-      const next = open.indexOf(this.player.project) + 1;
-      this.design(open[next % open.length]);
-    } else if (!this.canCommand) {
-      if (action === "special" && this.offerButton.length) {
+      const next = SPEEDS.indexOf(this.speed) + 1;
+      this.speed = SPEEDS[next % SPEEDS.length];
+    } else if (action === "send") {
+      const ready = !this.sending && this.force?.men >= 1;
+      this.sending = ready ? "army" : null;
+      if (this.canCommand) {
+        panel.page = "army";
+      }
+    } else if (action === "special" && !this.canCommand) {
+      if (this.player.ally === selected.owner) {
+        world.breakAlliance(this.player);
+      } else if (this.treatyButton.length) {
         world.offerAlliance(this.player, world.players[selected.owner]);
       }
-    } else if (action === "send") {
-      const ready = !this.sending && selected.army >= 1;
-      this.sending = ready ? "army" : null;
+    } else if (!this.canCommand) {
+      return;
     } else if (action === "special") {
       const ready = !this.sending && world.canLaunch(this.player);
       this.sending = ready ? "missile" : null;
+    } else if (action === "design") {
+      done = panel.next();
+    } else if (action === "more" || action === "less") {
+      done = panel.stepRow(action === "more");
     } else if (action === "rest") {
-      JOBS.forEach((name) => world.assign(selected, name, -Infinity));
+      ["research", "make", "build"].forEach((job) =>
+        world.assign(selected, job, -Infinity)
+      );
+      Object.keys(selected.miners).forEach((name) =>
+        world.assignMiners(selected, name, -Infinity)
+      );
+      done = true;
     } else {
-      if (world.assign(selected, job, change === "less" ? -1 : 1)) {
-        this.sound?.tone({ from: 520, seconds: 0.05, volume: 0.04 });
-      }
+      done = panel.act(action);
+    }
+    if (done) {
+      this.sound?.tone({ from: 520, seconds: 0.05, volume: 0.04 });
     }
   }
 
@@ -975,11 +1090,19 @@ export default class Epochs {
     this.scene.show(this.world, this.selected, this.time);
     this.scene.draw(context, this.view);
     this.drawViewText(context);
-    this.designCards.forEach((card) => this.drawDesign(context, card));
+    this.stockCards.forEach((card) => this.drawStock(context, card));
 
     this.drawMap(context);
     this.drawInfo(context);
-    this.buttons.forEach((button) => this.drawButton(context, button));
+    this.buttons.forEach((button) => {
+      if (button.tile) {
+        this.panelPages.drawTile(context, button);
+      } else if (button.site) {
+        this.panelPages.drawSite(context, button);
+      } else {
+        this.drawButton(context, button);
+      }
+    });
   }
 
   write(
@@ -1236,7 +1359,7 @@ export default class Epochs {
     context.lineWidth = 1.5;
     context.stroke();
     // A land under attack flashes.
-    if (sieges.length && Math.floor(this.time * 5) % 2 === 0) {
+    if (this.world.isContested(sector) && Math.floor(this.time * 5) % 2 === 0) {
       context.fillStyle = this.tribe(sieges[0].owner).light;
       context.globalAlpha = 0.6;
       context.fill();
@@ -1251,7 +1374,7 @@ export default class Epochs {
         this.phase === "land"
           ? sector.owner === null
           : sending === "army"
-            ? world.canSend(selected, sector)
+            ? world.canSend(selected, sector, PLAYER)
             : sending === "missile" && world.canStrike(player, sector)
       )
       .forEach(({ corners }) => {
@@ -1267,13 +1390,19 @@ export default class Epochs {
   }
 
   drawSector(context, sector) {
-    if (sector.owner === null) {
-      return;
+    const { owner, sieges, x, y } = sector;
+    if (owner !== null) {
+      const men = String(Math.floor(this.world.men(sector)));
+      this.write(context, men, x, y + 1, { align: "center", size: 21 });
     }
-    const men = String(Math.floor(this.world.men(sector)));
-    this.write(context, men, sector.x, sector.y + 1, {
-      align: "center",
-      size: 21,
+    // Armies in the field are flags in the corner.
+    sieges.forEach((siege, index) => {
+      const left = x + 10 + index * 9;
+      const top = y - 20;
+      context.fillStyle = COLOURS.text;
+      context.fillRect(left, top, 1.5, 13);
+      context.fillStyle = this.tribe(siege.owner).light;
+      context.fillRect(left + 1.5, top, 8, 6);
     });
   }
 
@@ -1375,7 +1504,8 @@ export default class Epochs {
     if (!sieges.length) {
       return;
     }
-    const sides = [{ owner, men: this.world.men(this.selected) }, ...sieges];
+    const home = { owner, men: this.world.men(this.selected) };
+    const sides = owner === null ? sieges : [home, ...sieges];
     const wide = 62;
     const left = middle - (sides.length * wide) / 2;
     this.plate(context, left - 6, top, sides.length * wide + 12, 38);
@@ -1390,45 +1520,41 @@ export default class Epochs {
     );
   }
 
-  // --- designs ---
+  // --- elements ---
 
-  drawDesign(context, card) {
-    const { kind, x, y, width, height } = card;
-    const { player, world } = this;
-    const { epoch, project, progress } = player;
-    const done = world.hasDesigned(player, kind);
-    const active = !done && project === kind;
-
+  // What is in store here, and below it how much is left in the ground.
+  drawStock(context, card) {
+    const { name, x, y, width, height } = card;
+    const { selected, canCommand } = this;
+    const { stock, ground, from } = selected.elements[name];
     this.panel(context, card);
-    this.bevel(context, card, { sunk: active });
-    if (active) {
-      context.strokeStyle = COLOURS.accent;
-      context.lineWidth = 2.5;
-      context.strokeRect(x + 1, y + 1, width - 2, height - 2);
-    }
-    const icon = { x: x + 8, y: y + 8, width: 56, height: height - 16 };
-    this.well(context, icon);
-    this.drawIcon(context, kind, epoch, icon);
-
-    const left = x + 72;
-    const limit = width - 80;
-    this.write(context, text(`designs.${kind}`), left, y + 17, {
-      size: 16,
-      colour: active ? COLOURS.accent : COLOURS.muted,
-      limit,
+    this.bevel(context, card, { depth: 2 });
+    drawElement(context, name, x + 24, y + height * 0.42, 16);
+    const left = x + 47;
+    this.write(context, text(`elements.${name}`), left, y + 15, {
+      size: this.portrait ? 16 : 17,
+      colour: COLOURS.muted,
+      limit: width - 52,
     });
-    this.write(context, text(`${kind}s.${epoch}`), left, y + 37, {
-      size: 21,
-      limit,
-    });
-    const share = done ? 1 : progress[kind] / world.designCost(player);
+    this.write(
+      context,
+      canCommand ? String(Math.floor(stock)) : "?",
+      left,
+      y + 36,
+      { size: 25, limit: width - 52 }
+    );
+    const digging = selected.miners[name] >= 1 || ELEMENTS[name] === "surface";
     this.bar(
       context,
-      left,
-      y + height - 20,
-      limit,
-      share,
-      done ? "#5fd47a" : COLOURS.accent
+      x + 8,
+      y + height - 12,
+      width - 16,
+      ground / from,
+      ground < from * 0.2
+        ? COLOURS.alarm
+        : digging && canCommand
+          ? COLOURS.accent
+          : "#7d8798"
     );
   }
 
@@ -1439,8 +1565,11 @@ export default class Epochs {
     context.beginPath();
     context.rect(box.x + 2, box.y + 2, box.width - 4, box.height - 4);
     context.clip();
-    const x = box.x + box.width / 2;
-    const floor = box.y + box.height - 4;
+    // Everything below is for a box of 58 by 58.
+    context.translate(box.x, box.y);
+    context.scale(box.width / 58, box.height / 58);
+    const x = 29;
+    const floor = 54;
     const machine = {
       4: "catapult",
       5: "cannon",
@@ -1479,12 +1608,13 @@ export default class Epochs {
   // --- the panel ---
 
   drawInfo(context) {
-    const { world, selected, player, portrait } = this;
+    const { world, selected, portrait } = this;
     const { x, y, width } = this.info;
-    const face = { x, y, width: 66, height: 72 };
+    const face = { x, y, width: 66, height: portrait ? 72 : 64 };
     // The panel shows whoever lives in the selected land.
     const shown = selected.owner ?? PLAYER;
-    const { leader, epoch } = world.players[shown];
+    const { leader } = world.players[shown];
+    const { epoch } = selected;
     const talking = this.time < this.talkUntil && shown === this.speaker;
     this.portraitOf(context, leader, face, talking);
 
@@ -1494,19 +1624,19 @@ export default class Epochs {
       context,
       text(`leaders.${LEADERS[leader].key}.name`),
       left,
-      y + 12,
+      y + 10,
       {
         size: 20,
         colour: TRIBES[leader].light,
         limit,
       }
     );
-    this.write(context, text(`epochs.${epoch}`), left, y + 36, {
+    this.write(context, text(`epochs.${epoch}`), left, y + 32, {
       size: 23,
       colour: COLOURS.accent,
       limit,
     });
-    this.write(context, text(`years.${epoch}`), left, y + 59, {
+    this.write(context, text(`years.${epoch}`), left, y + 53, {
       size: 18,
       colour: COLOURS.muted,
       limit,
@@ -1514,49 +1644,49 @@ export default class Epochs {
 
     const lines = [];
     if (this.canCommand) {
-      lines.push(
-        ["idle", Math.floor(selected.idle)],
-        ["minerals", Math.floor(player.minerals)]
-      );
+      lines.push(["idle", Math.floor(selected.idle)]);
     } else if (selected.owner !== null) {
       lines.push(["men", Math.floor(world.men(selected))]);
     }
     if (selected.owner !== null) {
       lines.push(["tower", Math.ceil(selected.tower)]);
     }
-    // Nobody knows about the ore below before there are mines.
-    if (player.epoch >= BUILDINGS.mine.from) {
-      lines.push(["ore", Math.ceil(selected.deposit)]);
-    }
-    const box = { x, y: y + 80, width, height: portrait ? 66 : 58 };
+    const box = { x, y: y + (portrait ? 80 : 70), width, height: 30 };
     this.well(context, box);
-    lines.forEach(([key, count], index) => {
-      const column = index % 2;
-      const row = Math.floor(index / 2);
+    lines.forEach(([key, count], index) =>
       this.write(
         context,
         text(key, { count }),
-        x + 8 + column * (width / 2),
-        box.y + box.height * (row ? 0.74 : 0.28),
+        x + 8 + index * (width / 2),
+        box.y + 16,
         {
           size: 19,
-          colour: key === "minerals" ? COLOURS.accent : COLOURS.text,
+          colour: key === "idle" ? COLOURS.accent : COLOURS.text,
           limit: width / 2 - 14,
         }
-      );
-    });
+      )
+    );
     if (portrait) {
-      this.write(context, text("idle_hint"), x, y + 166, {
+      this.write(context, text("idle_hint"), x, y + 130, {
         size: 18,
         colour: COLOURS.muted,
         limit: width,
       });
+      const { sleepers } = this;
+      const asleep = sleepers + world.frozen;
+      if (asleep) {
+        this.write(context, text("asleep", { count: asleep }), x, y + 156, {
+          size: 18,
+          colour: COLOURS.muted,
+          limit: width,
+        });
+      }
     }
 
     if (this.phase === "land") {
       this.drawLanding(context);
     } else if (this.canCommand) {
-      this.drawOrders(context);
+      this.panelPages.draw(context);
     } else {
       this.drawForeignLand(context);
     }
@@ -1572,20 +1702,6 @@ export default class Epochs {
       y + row * 1.4,
       { size: 19, colour: COLOURS.muted, limit: width }
     );
-  }
-
-  drawOrders(context) {
-    const { selected, world } = this;
-    const next = world.nextBuilding(selected);
-    this.rows.forEach(({ job, y }) => {
-      const building = job === "build" && next;
-      const label = text(building ? `builds.${next}` : `jobs.${job}`);
-      this.drawCount(context, y, label, Math.floor(selected[job]));
-      if (building) {
-        const { x, button } = this.orders;
-        this.bar(context, x + 2, y + button - 5, 90, selected.built[next]);
-      }
-    });
   }
 
   // What a row of buttons is for, and how many men there are.
@@ -1606,8 +1722,8 @@ export default class Epochs {
 
   drawForeignLand(context) {
     const { selected, player } = this;
-    const { x, y, width } = this.orders;
-    const { owner } = selected;
+    const { x, y, width, row } = this.orders;
+    const { owner, claim } = selected;
     const words =
       owner === null
         ? text("empty_land")
@@ -1619,23 +1735,36 @@ export default class Epochs {
       colour: owner === null ? COLOURS.muted : this.tribe(owner).light,
       limit: width,
     });
+    if (owner === null && claim > 0) {
+      this.write(context, text("claiming"), x, y + row + 4, {
+        size: 18,
+        colour: COLOURS.muted,
+        limit: width,
+      });
+      this.bar(context, x, y + row + 22, width, claim);
+    }
   }
 
   drawButton(context, button) {
     const { x, y, width, height, label, note, strong, alarm, off } = button;
     const [top, bottom] =
-      off || !(strong || alarm)
-        ? ["#646c7c", "#3a404c"]
-        : strong
-          ? ["#ffe257", "#e0a800"]
-          : ["#ff6a5c", "#b3201c"];
+      button.pressed && !off
+        ? ["#7a6410", "#a88a1a"]
+        : off || !(strong || alarm)
+          ? ["#646c7c", "#3a404c"]
+          : strong
+            ? ["#ffe257", "#e0a800"]
+            : ["#ff6a5c", "#b3201c"];
     const fill = context.createLinearGradient(0, y, 0, y + height);
     fill.addColorStop(0, top);
     fill.addColorStop(1, bottom);
     context.fillStyle = fill;
     context.fillRect(x, y, width, height);
-    this.bevel(context, button);
-    const wide = strong || alarm;
+    this.bevel(context, button, {
+      sunk: button.pressed,
+      depth: button.small ? 2 : 3,
+    });
+    const wide = strong || alarm || button.wide;
     const onYellow = strong && !off;
     const style = {
       align: "center",
@@ -1646,7 +1775,7 @@ export default class Epochs {
     const middle = y + height / 2 + 1;
     this.write(context, label, x + width / 2, middle - (note ? 8 : 0), {
       ...style,
-      size: wide ? 22 : button.small ? 20 : 34,
+      size: wide ? 22 : button.small ? (this.portrait ? 22 : 18) : 32,
     });
     if (note) {
       this.write(context, note, x + width / 2, middle + 12, {

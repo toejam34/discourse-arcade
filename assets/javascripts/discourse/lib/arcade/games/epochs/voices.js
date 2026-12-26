@@ -8,6 +8,7 @@ export const LINES = {
   defence: 6,
   shield: 5,
   epoch: 6,
+  researched: 3,
   behind: 4,
   lab: 3,
   mine: 3,
@@ -98,9 +99,9 @@ export default class Voices {
       ...MADE.map((kind) => `${leader}/${kind}-made-${epoch}`),
       ...Object.keys(LINES).map(
         (event) =>
-          this.#deck(`${leader}/${event}`, () =>
-            this.#lines(event, leader)
-          ).at(-1).file
+          this.#deck(`${leader}/${event}`, () => this.#lines(event, leader)).at(
+            -1
+          ).file
       ),
     ];
   }

@@ -193,7 +193,7 @@ describe DiscourseArcade::ArcadeController do
 
       it "refuses stages out of order, twice, unknown, or with impossible scores" do
         play_id = start_play
-        expect(win(play_id, 2, 100)).to eq(422)
+        expect(win(play_id, 4, 100)).to eq(422)
         expect(win(play_id, 1, 500_000)).to eq(422)
         expect(win(play_id, 1, 100)).to eq(200)
         expect(win(play_id, 1, 200)).to eq(422)
@@ -203,6 +203,23 @@ describe DiscourseArcade::ArcadeController do
         put "/arcade/api/plays/#{play_id}.json", params: { score: 100 }
         expect(win(play_id, 2, 100)).to eq(422)
         expect(DiscourseArcade::StageScore.pluck(:stage, :score)).to eq([[1, 100]])
+      end
+
+      it "takes the three islands of an epoch in any order" do
+        play_id = start_play
+        expect(win(play_id, 3, 100)).to eq(200)
+        expect(win(play_id, 1, 100, 200)).to eq(200)
+        expect(win(play_id, 4, 100, 300)).to eq(422)
+        expect(win(play_id, 2, 100, 300)).to eq(200)
+        expect(win(play_id, 4, 100, 400)).to eq(200)
+      end
+
+      it "takes the levels of other games one after the other" do
+        play =
+          DiscourseArcade::Play.start!(user: user, game: DiscourseArcade::Games.find("breakers"))
+        expect(win(play.id, 2, 100)).to eq(422)
+        expect(win(play.id, 1, 100)).to eq(200)
+        expect(win(play.id, 2, 100, 200)).to eq(200)
       end
 
       it "refuses stages of someone else's play and of games without any" do
