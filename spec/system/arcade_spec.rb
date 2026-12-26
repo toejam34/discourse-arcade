@@ -150,4 +150,37 @@ describe "Arcade" do
     find(".dialog-footer .btn-danger").click
     expect(page).to have_css(".arcade-scoreboard__empty")
   end
+
+  it "fits the game to the window, also while playing" do
+    sign_in(user)
+    visit("/arcade/breakers")
+    find(".arcade-player__play").click
+    expect(page).to have_css(".arcade-player[data-phase='playing']")
+
+    [[1400, 1000], [1000, 620], [760, 900], [1400, 1300]].each do |width, height|
+      resize_window(width:, height:) do
+        try_until_success do
+          box = page.evaluate_script(<<~JS)
+            (() => {
+              const { top, bottom, left, right } = document
+                .querySelector(".arcade-player__stage")
+                .getBoundingClientRect();
+              const player = document.querySelector(".arcade-player");
+              const header = document.querySelector(".d-header").offsetHeight;
+              return {
+                above: top - header,
+                below: innerHeight - player.getBoundingClientRect().bottom,
+                beside: Math.min(left, innerWidth - right),
+                size: Math.max((bottom - top) / innerHeight, (right - left) / player.offsetWidth),
+              };
+            })()
+          JS
+          expect(box["above"]).to be >= 0
+          expect(box["below"]).to be >= 0
+          expect(box["beside"]).to be >= 0
+          expect(box["size"]).to be > 0.6
+        end
+      end
+    end
+  end
 end

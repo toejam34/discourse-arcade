@@ -51,19 +51,19 @@
     font-size: 3em;
 
     &.--rocks {
-      background-image: url("/plugins/discourse-arcade/images/rocks.svg?v=0.13.0");
+      background-image: url("/plugins/discourse-arcade/images/rocks.svg?v=0.13.1");
     }
 
     &.--defence {
-      background-image: url("/plugins/discourse-arcade/images/defence.svg?v=0.13.0");
+      background-image: url("/plugins/discourse-arcade/images/defence.svg?v=0.13.1");
     }
 
     &.--epochs {
-      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.13.0");
+      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.13.1");
     }
 
     &.--breakers {
-      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.13.0");
+      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.13.1");
     }
 
     &.--breakers,
@@ -130,12 +130,15 @@
   &__stage {
     position: relative;
 
-    // Keep the whole field on screen: never taller than the window allows.
+    // Keep the whole field on screen: never taller than the window allows. The
+    // player measures how much room there is, see lib/arcade/fit.js.
     width: min(
       100%,
-      calc((100dvh - 9em) * var(--arcade-width) / var(--arcade-height))
+      calc(
+        var(--arcade-room, calc(100dvh - 9em)) * var(--arcade-width) /
+          var(--arcade-height)
+      )
     );
-    min-width: min(100%, 18em);
     margin-inline: auto;
     overflow: hidden;
     border-radius: var(--d-border-radius-large, 8px);
@@ -268,6 +271,13 @@
     margin: 0;
     color: var(--primary-high);
     font-size: var(--font-down-1);
+
+    // The field needs the room more. Pausing shows it all again.
+    [data-phase="playing"] & {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
 
     @media (pointer: coarse) {
       visibility: hidden;

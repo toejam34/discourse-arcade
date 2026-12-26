@@ -11,6 +11,7 @@ import { eq } from "discourse/truth-helpers";
 import DButton from "discourse/ui-kit/d-button";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
+import { isPortrait, roomFor, scrollToPlayer } from "../lib/arcade/fit.js";
 import { formatScore } from "../lib/arcade/format.js";
 import { gameControls, stageName } from "../lib/arcade/registry.js";
 import Runner from "../lib/arcade/runner.js";
@@ -21,6 +22,9 @@ const RETRY_AFTER = [2000, 8000];
 
 // How long the note about a saved stage stays.
 const NOTE_FOR = 6000;
+
+// How long after a change of the window everything is in its place.
+const SETTLE_AFTER = 250;
 
 const MUTED_KEY = "arcade-muted";
 const MUSIC_OFF_KEY = "arcade-music-off";
@@ -37,9 +41,7 @@ export default class ArcadePlayer extends Component {
   @tracked note = null;
   @tracked muted = this.keyValueStore.get(MUTED_KEY) === "true";
   @tracked musicOn = this.keyValueStore.get(MUSIC_OFF_KEY) !== "true";
-  size = this.args.game.size({
-    portrait: window.innerWidth < 600 && window.innerHeight > window.innerWidth,
-  });
+  @tracked size = this.args.game.size({ portrait: isPortrait() });
 
   sound = new Sound({ muted: this.muted, musicOn: this.musicOn });
   playId = null;
@@ -50,6 +52,45 @@ export default class ArcadePlayer extends Component {
   setupCanvas = modifier((canvas) => {
     this.canvas = canvas;
     this.drawPreview();
+  });
+
+  // Keeps the field as large as the window allows, also while that changes.
+  fitWindow = modifier((player) => {
+    this.player = player;
+    const stage = player.querySelector(".arcade-player__stage");
+    const fit = () => {
+      stage.style.setProperty("--arcade-room", `${roomFor(player, stage)}px`);
+    };
+    const settle = () => {
+      fit();
+      if (this.playing || this.paused) {
+        scrollToPlayer(player);
+      }
+    };
+    let settling;
+    const resized = () => {
+      this.chooseSize();
+      settle();
+      // The forum around it may still switch to another layout.
+      clearTimeout(settling);
+      settling = setTimeout(settle, SETTLE_AFTER);
+    };
+
+    // What is below the field can take up more or fewer lines.
+    const observer = new ResizeObserver(fit);
+    [...player.children]
+      .filter((child) => child !== stage)
+      .forEach((child) => observer.observe(child));
+    window.addEventListener("resize", resized);
+    window.visualViewport?.addEventListener("resize", fit);
+    fit();
+
+    return () => {
+      observer.disconnect();
+      clearTimeout(settling);
+      window.removeEventListener("resize", resized);
+      window.visualViewport?.removeEventListener("resize", fit);
+    };
   });
 
   // A button that acts for as long as a finger is on it.
@@ -110,6 +151,15 @@ export default class ArcadePlayer extends Component {
     }));
   }
 
+  // Tall or wide. That can't change in the middle of a game.
+  chooseSize() {
+    const size = this.args.game.size({ portrait: isPortrait() });
+    // A new size also draws a new preview, see setupCanvas.
+    if (!this.runner?.running && size.width !== this.size.width) {
+      this.size = size;
+    }
+  }
+
   drawPreview() {
     const context = this.canvas.getContext("2d");
     this.canvas.width = this.size.width;
@@ -156,8 +206,7 @@ export default class ArcadePlayer extends Component {
       onStageWon: this.stageWon,
     });
     this.phase = "playing";
-    // A tall field takes up the whole window, below the header.
-    this.canvas.scrollIntoView({ block: "center" });
+    scrollToPlayer(this.player);
     this.sound.playSong(this.args.game.music ?? null);
     this.runner.start();
   }
@@ -289,6 +338,7 @@ export default class ArcadePlayer extends Component {
       class={{concat "arcade-player" (if @game.hidesCursor " --no-cursor")}}
       data-phase={{this.phase}}
       style={{this.aspect}}
+      {{this.fitWindow}}
     >
       <div class="arcade-player__stage">
         <canvas
