@@ -1,5 +1,8 @@
+import Gallery, { FIRE, FIRE_FRAMES } from "../gallery.js";
+import { drawGlow } from "../glow.js";
 import { recordedSongs } from "../songs/recorded.js";
 import SoundSet from "../sound-set.js";
+import Sparks from "../sparks.js";
 
 // Defence: missiles fall on six cities. Fire from three bases to put
 // explosions in their way, and make the ammunition last.
@@ -22,18 +25,31 @@ const TALLY_SECONDS = 3;
 const ENDING_SECONDS = 2.2;
 const HUM_SECONDS = 0.75;
 
+const PICTURES = new Gallery("defence", {
+  // The top row stands, the bottom row is what is left.
+  cities: { width: 192, height: 176, y: 160 },
+  // From left to right they aim from left to right. The bottom row is empty.
+  launchers: { width: 160, height: 128, y: 114 },
+  planes: { width: 176, height: 88 },
+  dusk: {},
+});
+const CITY_WIDTH = 176;
+const LAUNCHER_WIDTH = 142;
+const AIMS = 5;
+const PLANES = 2;
+const PLANE_FRAMES = 4;
+
 const COLOURS = {
-  background: "#0b0d12",
-  star: "#5b6577",
-  ground: "#2a3342",
-  city: "#6fb3ff",
-  base: "#ffd400",
-  shot: "#ffffff",
-  enemy: "#ff4d5a",
-  plane: "#ff9f43",
+  background: "#0b0d1c",
   text: "#ffffff",
-  blasts: ["#ffffff", "#ffd400", "#ff9f43", "#ff5a36"],
+  muted: "rgb(255 255 255 / 35%)",
+  sight: "255 212 0",
+  alarm: "255 80 60",
+  shot: "130 210 255",
+  enemy: "255 90 50",
+  ground: ["#2b2136", "#120e1c", "#07060c"],
 };
+const FONT = "'Barlow Condensed', ui-monospace, monospace";
 
 // How many recordings there are of every sound.
 const SOUNDS = new SoundSet("defence", {
@@ -110,12 +126,10 @@ export default class Defence {
       x: slot(index),
       alive: true,
     }));
-    this.stars = Array.from({ length: 60 }, () => ({
-      x: this.random() * width,
-      y: this.random() * this.groundY,
-      size: 0.6 + this.random() * 1.2,
-    }));
-
+    this.slot = width / (CITIES + 3);
+    this.sparks = new Sparks();
+    PICTURES.preload();
+    FIRE.preload();
     SOUNDS.prepare(sound);
     this.startWave();
   }
@@ -155,6 +169,7 @@ export default class Defence {
     this.stepEnemies(dt);
     this.stepPlane(dt);
     this.stepWave(dt);
+    this.stepSights(dt);
   }
 
   // --- aiming and firing ---
@@ -197,6 +212,15 @@ export default class Defence {
     this.shots.push(
       this.makeMissile({ x: base.x, y: this.groundY - 18 }, target, SHOT_SPEED)
     );
+    this.sparks.scatter({
+      x: base.x,
+      y: this.groundY - 40,
+      count: 10,
+      speed: 120,
+      colour: "255 200 110",
+      life: 0.35,
+    });
+    this.sparks.smoke({ x: base.x, y: this.groundY - 28, count: 4, size: 13 });
     this.play("launch", { x: base.x, volume: 0.7 });
   }
 
@@ -235,7 +259,16 @@ export default class Defence {
   // --- explosions ---
 
   explode({ x, y }, sound = "blast") {
-    this.blasts.push({ x, y, age: 0, radius: 0 });
+    this.blasts.push({ x, y, age: 0, radius: 0, turn: Math.random() * 6 });
+    this.sparks.wave({ x, y, size: BLAST_RADIUS * 1.7 });
+    this.sparks.scatter({
+      x,
+      y,
+      count: 12,
+      speed: 170,
+      colour: "255 180 80",
+      fall: 60,
+    });
     if (sound) {
       this.play(sound, { x, volume: 0.8 });
     }
@@ -245,7 +278,12 @@ export default class Defence {
     this.blasts = this.blasts.filter((blast) => {
       blast.age += dt;
       blast.radius = BLAST_RADIUS * this.blastSize(blast.age);
-      return blast.age < BLAST_SECONDS;
+      if (blast.age >= BLAST_SECONDS) {
+        const { x, y } = blast;
+        this.sparks.smoke({ x, y, count: 4, size: 20, colour: "70 60 74" });
+        return false;
+      }
+      return true;
     });
   }
 
@@ -333,6 +371,24 @@ export default class Defence {
     if (city) {
       city.alive = false;
     }
+    this.sparks.explode({
+      x,
+      y: this.groundY,
+      size: this.slot * (city ? 0.85 : 0.7),
+      seconds: 1.9,
+      kind: "ground",
+    });
+    this.sparks.scatter({
+      x,
+      y,
+      count: 40,
+      speed: 300,
+      colour: "255 150 60",
+      life: 1.3,
+      size: 4,
+      fall: 320,
+    });
+    this.sparks.shake(city ? 14 : 8);
     this.play(city ? "impact" : "ground", { x });
     const base = this.bases.find((other) => other.x === x);
     if (base) {
@@ -353,6 +409,7 @@ export default class Defence {
             vx: (fromLeft ? 1 : -1) * Math.min(70 + this.wave * 6, 150),
             dropIn: 1.5 + this.random() * 1.5,
             humIn: 0,
+            kind: this.wave % PLANES,
           };
         }
       }
@@ -374,6 +431,14 @@ export default class Defence {
 
     if (this.inBlast(plane, 10)) {
       this.addScore(POINTS.plane);
+      this.sparks.explode({
+        x: plane.x,
+        y: plane.y,
+        size: 52,
+        dx: plane.vx / 2,
+        dy: 30,
+      });
+      this.sparks.shake(5);
       this.explode(plane, "plane_dies");
       this.endPlane();
     } else if (plane.x < -40 || plane.x > this.width + 40) {
@@ -477,170 +542,382 @@ export default class Defence {
     }
   }
 
+  // --- things to look at ---
+
+  stepSights(dt) {
+    const { sparks } = this;
+    sparks.step(dt);
+    const every = (seconds, act) => {
+      const now = Math.floor(this.time / seconds);
+      if (now !== Math.floor((this.time - dt) / seconds)) {
+        act();
+      }
+    };
+    every(0.03, () =>
+      this.shots.forEach(({ x, y, vx, vy }) =>
+        sparks.add({
+          kind: "spark",
+          x,
+          y,
+          dx: -vx * 0.15 + sparks.between(-20, 20),
+          dy: -vy * 0.15,
+          life: 0.3,
+          size: 5,
+          colour: "255 190 90",
+        })
+      )
+    );
+    every(0.12, () =>
+      this.enemies.forEach(({ x, y }) =>
+        sparks.smoke({ x, y: y - 4, size: 5, colour: "120 90 100", life: 1 })
+      )
+    );
+    // What is left of a city keeps smouldering.
+    every(0.25, () =>
+      this.cities
+        .filter(({ alive }) => !alive)
+        .forEach(({ x }) => {
+          const near = sparks.between(-0.35, 0.35) * this.slot;
+          sparks.smoke({
+            x: x + near,
+            y: this.groundY - 14,
+            size: this.slot * 0.14,
+            colour: "38 32 40",
+            life: 2.6,
+            rise: 24,
+          });
+          sparks.add({
+            kind: "spark",
+            x: x + near,
+            y: this.groundY - 8,
+            dx: sparks.between(-10, 14),
+            dy: sparks.between(-60, -25),
+            life: 1.2,
+            size: 2.4,
+            colour: "255 130 50",
+          });
+        })
+    );
+  }
+
   // --- drawing ---
 
   draw(context) {
     context.fillStyle = COLOURS.background;
     context.fillRect(0, 0, this.width, this.height);
-    context.fillStyle = COLOURS.star;
-    this.stars.forEach(({ x, y, size }) => context.fillRect(x, y, size, size));
-
-    context.lineJoin = "round";
-    context.lineCap = "round";
-
+    context.save();
+    this.sparks.tremble(context);
+    this.drawSky(context);
+    this.sparks.draw(context, { behind: true });
     this.drawGround(context);
-    this.enemies.forEach((enemy) =>
-      this.drawTrail(context, enemy, COLOURS.enemy, 2)
-    );
+
+    this.enemies.forEach((enemy) => {
+      this.drawTrail(context, enemy, COLOURS.enemy, 2.6);
+      this.drawWarhead(context, enemy);
+    });
     this.shots.forEach((shot) => {
-      this.drawTrail(context, shot, COLOURS.shot, 1.5);
+      this.drawTrail(context, shot, COLOURS.shot, 3.2);
+      drawGlow(context, {
+        x: shot.x,
+        y: shot.y,
+        radius: 11,
+        colour: COLOURS.shot,
+      });
       this.drawTarget(context, shot.target);
     });
     if (this.plane) {
-      this.drawPlane(context);
+      this.drawPlane(context, this.plane);
     }
     this.drawBlasts(context);
+    this.sparks.draw(context);
+    context.restore();
+
     this.drawCursor(context);
     this.drawStatus(context);
   }
 
-  drawGround(context) {
-    context.fillStyle = COLOURS.ground;
-    context.fillRect(0, this.groundY, this.width, GROUND);
+  // The horizon stays behind the cities, whatever the shape of the field.
+  drawSky(context) {
+    const picture = PICTURES.picture("dusk");
+    if (!picture) {
+      return;
+    }
+    const scale = Math.max(
+      (this.width + 16) / picture.width,
+      (this.groundY + 24) / picture.height
+    );
+    const width = picture.width * scale;
+    context.drawImage(
+      picture,
+      // Where the moon can be seen on a narrow field too.
+      (this.width - width) * 0.62,
+      this.groundY + 12 - picture.height * scale,
+      width,
+      picture.height * scale
+    );
+  }
 
-    this.cities.forEach(({ x, alive }) => {
+  drawGround(context) {
+    const { groundY } = this;
+    const earth = context.createLinearGradient(0, groundY - 6, 0, this.height);
+    COLOURS.ground.forEach((colour, index) =>
+      earth.addColorStop(index / 2, colour)
+    );
+    context.fillStyle = earth;
+    context.fillRect(-20, groundY - 5, this.width + 40, GROUND + 25);
+    context.fillStyle = "rgb(255 150 90 / 35%)";
+    context.fillRect(-20, groundY - 5, this.width + 40, 1.2);
+    // The lights of a road along the front.
+    for (let x = 9; x < this.width; x += 26) {
+      drawGlow(context, {
+        x,
+        y: groundY + 7,
+        radius: 5,
+        colour: "255 190 110",
+        alpha: 0.55,
+      });
+    }
+
+    this.cities.forEach(({ x, alive }, index) => {
       if (alive) {
-        context.fillStyle = COLOURS.city;
-        [
-          [-24, 14],
-          [-14, 26],
-          [-4, 18],
-          [6, 30],
-          [16, 12],
-        ].forEach(([dx, tall]) =>
-          context.fillRect(x + dx, this.groundY - tall, 8, tall)
-        );
-      } else {
-        context.fillStyle = COLOURS.star;
-        context.fillRect(x - 22, this.groundY - 4, 14, 4);
-        context.fillRect(x - 2, this.groundY - 6, 9, 6);
-        context.fillRect(x + 12, this.groundY - 3, 10, 3);
+        drawGlow(context, {
+          x,
+          y: groundY - 16,
+          radius: this.slot * 0.75,
+          colour: "255 170 90",
+          alpha: 0.22,
+        });
       }
+      PICTURES.draw(context, "cities", {
+        frame: index + (alive ? 0 : CITIES),
+        x,
+        y: groundY,
+        scale: (this.slot * 0.97) / CITY_WIDTH,
+      });
     });
 
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.font = "600 20px 'Barlow Condensed', ui-monospace, monospace";
+    context.font = `600 22px ${FONT}`;
     this.bases.forEach(({ x, ammo }) => {
-      context.fillStyle = ammo ? COLOURS.base : COLOURS.star;
-      context.beginPath();
-      context.moveTo(x - 30, this.groundY);
-      context.lineTo(x - 10, this.groundY - 18);
-      context.lineTo(x + 10, this.groundY - 18);
-      context.lineTo(x + 30, this.groundY);
-      context.fill();
-      context.fillText(String(ammo), x, this.groundY + GROUND / 2);
+      const { cursor } = this;
+      const aim = Math.atan2(cursor.x - x, groundY - cursor.y) / 0.36;
+      const middle = (AIMS - 1) / 2;
+      const frame = Math.round(Math.max(-middle, Math.min(middle, aim)));
+      PICTURES.draw(context, "launchers", {
+        frame: frame + middle + (ammo ? 0 : AIMS),
+        x,
+        y: groundY + 5,
+        scale: (this.slot * 0.95) / LAUNCHER_WIDTH,
+      });
+      this.drawAmmo(context, x, ammo);
     });
   }
 
-  drawTrail(context, missile, colour, width) {
-    context.strokeStyle = colour;
-    context.lineWidth = width;
-    context.globalAlpha = 0.6;
+  // One small bar for every shot that is left, and their number.
+  drawAmmo(context, x, ammo) {
+    const y = this.groundY + 14;
+    for (let i = 0; i < BASE_AMMO; i++) {
+      context.fillStyle = i < ammo ? "#ffd400" : COLOURS.muted;
+      context.fillRect(x - 29.5 + i * 6, y, 4, 7);
+    }
+    const low = ammo <= 3 && Math.floor(this.time * 4) % 2;
+    context.fillStyle = low ? `rgb(${COLOURS.alarm})` : COLOURS.text;
+    context.fillText(String(ammo), x, y + 19);
+  }
+
+  // A trail fades towards where it began.
+  drawTrail(context, { startX, startY, x, y }, colour, width) {
+    const fade = context.createLinearGradient(startX, startY, x, y);
+    fade.addColorStop(0, `rgb(${colour} / 4%)`);
+    fade.addColorStop(0.6, `rgb(${colour} / 38%)`);
+    fade.addColorStop(1, `rgb(${colour} / 95%)`);
+    context.save();
+    context.globalCompositeOperation = "lighter";
+    context.strokeStyle = fade;
+    context.lineCap = "round";
+    [width * 2.6, width].forEach((lineWidth, index) => {
+      context.globalAlpha = index ? 1 : 0.28;
+      context.lineWidth = lineWidth;
+      context.beginPath();
+      context.moveTo(startX, startY);
+      context.lineTo(x, y);
+      context.stroke();
+    });
+    context.restore();
+  }
+
+  drawWarhead(context, { x, y, vx, vy }) {
+    const flicker = 0.8 + 0.2 * Math.sin(this.time * 40 + x);
+    drawGlow(context, {
+      x,
+      y,
+      radius: 17,
+      colour: COLOURS.enemy,
+      alpha: flicker,
+    });
+    context.save();
+    context.translate(x, y);
+    context.rotate(Math.atan2(vy, vx));
+    context.fillStyle = "#d9dde6";
     context.beginPath();
-    context.moveTo(missile.startX, missile.startY);
-    context.lineTo(missile.x, missile.y);
-    context.stroke();
-    context.globalAlpha = 1;
-    context.fillStyle = COLOURS.shot;
-    context.fillRect(missile.x - 2, missile.y - 2, 4, 4);
+    context.moveTo(7, 0);
+    context.quadraticCurveTo(2, -3.4, -6, -2.6);
+    context.lineTo(-6, 2.6);
+    context.quadraticCurveTo(2, 3.4, 7, 0);
+    context.fill();
+    context.fillStyle = "#ff4d3a";
+    context.fillRect(-3, -2.8, 2.2, 5.6);
+    context.restore();
   }
 
   drawTarget(context, { x, y }) {
+    const beat = 7 + Math.sin(this.time * 16) * 1.5;
+    context.strokeStyle = `rgb(${COLOURS.shot})`;
+    context.lineWidth = 1.8;
     context.beginPath();
-    context.moveTo(x - 5, y - 5);
-    context.lineTo(x + 5, y + 5);
-    context.moveTo(x + 5, y - 5);
-    context.lineTo(x - 5, y + 5);
+    [0, 1, 2, 3].forEach((quarter) => {
+      const angle = (quarter + 0.5) * (Math.PI / 2);
+      context.moveTo(x + Math.cos(angle) * 3, y + Math.sin(angle) * 3);
+      context.lineTo(x + Math.cos(angle) * beat, y + Math.sin(angle) * beat);
+    });
     context.stroke();
   }
 
-  drawPlane(context) {
-    const { x, y, vx } = this.plane;
+  drawPlane(context, { x, y, vx, kind }) {
     const facing = Math.sign(vx);
-    context.fillStyle = COLOURS.plane;
-    context.beginPath();
-    context.moveTo(x + 24 * facing, y);
-    context.lineTo(x - 2 * facing, y - 5);
-    context.lineTo(x - 20 * facing, y - 14);
-    context.lineTo(x - 16 * facing, y);
-    context.lineTo(x - 8 * facing, y + 9);
-    context.lineTo(x + 4 * facing, y + 4);
-    context.fill();
+    const beat = 0.75 + 0.25 * Math.sin(this.time * 60);
+    drawGlow(context, {
+      x: x - facing * 34,
+      y: y + 2,
+      radius: 9,
+      long: 3,
+      turn: Math.PI / 2,
+      colour: kind ? "110 180 255" : "255 150 70",
+      alpha: beat,
+    });
+    PICTURES.draw(context, "planes", {
+      frame: kind * PLANE_FRAMES + (Math.floor(this.time * 6) % PLANE_FRAMES),
+      x,
+      y,
+      scale: 0.5,
+      flip: facing < 0,
+    });
   }
 
   drawBlasts(context) {
-    this.blasts.forEach(({ x, y, age, radius }) => {
-      const colours = COLOURS.blasts;
-      context.fillStyle = colours[Math.floor(age * 14) % colours.length];
-      context.beginPath();
-      context.arc(x, y, radius, 0, Math.PI * 2);
-      context.fill();
+    this.blasts.forEach(({ x, y, age, radius, turn }) => {
+      const fading = Math.min((BLAST_SECONDS - age) / BLAST_SHRINK, 1);
+      const flash = Math.max(1 - age * 5, 0);
+      drawGlow(context, {
+        x,
+        y,
+        radius: radius * 2.3 + flash * 60,
+        colour: "255 150 60",
+        alpha: 0.55 * fading + flash * 0.5,
+      });
+      FIRE.draw(context, "orb", {
+        frame: Math.floor(age * 18) % FIRE_FRAMES.orb,
+        x,
+        y,
+        scale: radius / 70,
+        turn: turn + age * 0.6,
+      });
+      drawGlow(context, {
+        x,
+        y,
+        radius: radius * 0.8,
+        colour: "255 236 190",
+        alpha: 0.75 * (1 - age / BLAST_SECONDS),
+      });
     });
   }
 
   drawCursor(context) {
     const { x, y } = this.cursor;
-    context.strokeStyle = COLOURS.base;
+    const empty = this.bases.every(({ ammo }) => !ammo);
+    const colour = empty ? COLOURS.alarm : COLOURS.sight;
+    context.save();
+    context.shadowColor = "rgb(0 0 0 / 70%)";
+    context.shadowBlur = 4;
+    context.strokeStyle = `rgb(${colour})`;
     context.lineWidth = 2;
     context.beginPath();
-    context.moveTo(x - 13, y);
-    context.lineTo(x - 4, y);
-    context.moveTo(x + 4, y);
-    context.lineTo(x + 13, y);
-    context.moveTo(x, y - 13);
-    context.lineTo(x, y - 4);
-    context.moveTo(x, y + 4);
-    context.lineTo(x, y + 13);
+    [0, 1, 2, 3].forEach((quarter) => {
+      const angle = quarter * (Math.PI / 2);
+      const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+      context.moveTo(x + dx * 5, y + dy * 5);
+      context.lineTo(x + dx * 17, y + dy * 17);
+      context.moveTo(
+        x + Math.cos(angle + 0.4) * 12,
+        y + Math.sin(angle + 0.4) * 12
+      );
+      context.arc(x, y, 12, angle + 0.4, angle + Math.PI / 2 - 0.4);
+    });
     context.stroke();
+    context.fillStyle = `rgb(${colour})`;
+    context.fillRect(x - 1, y - 1, 2, 2);
+    context.restore();
   }
 
   drawStatus(context) {
-    const font = "'Barlow Condensed', ui-monospace, monospace";
+    context.save();
+    context.shadowColor = "rgb(0 0 0 / 80%)";
+    context.shadowBlur = 6;
     context.fillStyle = COLOURS.text;
     context.textBaseline = "top";
     context.textAlign = "left";
-    context.font = `600 30px ${font}`;
-    context.fillText(this.score.toLocaleString("en-GB"), 20, 16);
+    context.font = `600 32px ${FONT}`;
+    context.fillText(this.score.toLocaleString("en-GB"), 20, 14);
     context.textAlign = "right";
-    context.fillText(`×${this.multiplier}`, this.width - 20, 16);
+    context.fillStyle = "#ffd400";
+    context.fillText(`×${this.multiplier}`, this.width - 20, 14);
 
+    context.fillStyle = COLOURS.text;
     context.textAlign = "center";
     if (this.tally) {
-      this.drawTally(context, font);
+      this.drawTally(context);
     } else if (this.readyIn > 0) {
-      context.fillText(String(this.wave), this.width / 2, 16);
+      // The number of the wave comes in large, and then fades.
+      const age = READY_SECONDS - this.readyIn;
+      const size = 74 + 60 * Math.max(0, 1 - age * 5);
+      context.globalAlpha = Math.min(1, this.readyIn * 1.6);
+      context.font = `600 ${Math.round(size)}px ${FONT}`;
+      context.textBaseline = "middle";
+      context.fillText(String(this.wave), this.width / 2, this.height * 0.32);
     }
+    context.restore();
   }
 
   // Shown in pictures rather than words, so there is nothing to translate.
-  drawTally(context, font) {
+  drawTally(context) {
     const x = this.width / 2;
-    const y = this.height * 0.36;
-    const { cities, spareShots, bonus } = this.tally;
+    const y = this.height * 0.34;
+    const { spareShots, bonus } = this.tally;
+    const age = TALLY_SECONDS - this.tallyIn;
+    const across = Math.min(64, this.width / 9);
 
-    context.fillStyle = COLOURS.city;
-    for (let i = 0; i < cities; i++) {
-      const left = x - cities * 13 + i * 26 + 3;
-      context.fillRect(left, y + 8, 8, 14);
-      context.fillRect(left + 10, y, 8, 22);
-    }
-    context.fillStyle = COLOURS.base;
-    for (let i = 0; i < spareShots; i++) {
-      context.fillRect(x - spareShots * 4 + i * 8 + 2, y + 34, 4, 12);
+    const living = this.cities.flatMap(({ alive }, index) =>
+      alive ? [index] : []
+    );
+    // They appear as they are heard, see finishWave.
+    living
+      .slice(0, Math.max(0, Math.floor((age - 0.5) / 0.16) + 1))
+      .forEach((frame, i) =>
+        PICTURES.draw(context, "cities", {
+          frame,
+          x: x + (i - (living.length - 1) / 2) * across,
+          y,
+          scale: (across * 0.92) / CITY_WIDTH,
+        })
+      );
+    context.fillStyle = "#ffd400";
+    const counted = Math.min(spareShots, Math.floor((age - 1.6) / 0.04) + 1);
+    for (let i = 0; i < counted; i++) {
+      context.fillRect(x - spareShots * 4 + i * 8 + 2, y + 18, 4, 13);
     }
     context.fillStyle = COLOURS.text;
-    context.font = `600 40px ${font}`;
-    context.fillText(`+${bonus.toLocaleString("en-GB")}`, x, y + 60);
+    context.font = `600 46px ${FONT}`;
+    context.fillText(`+${bonus.toLocaleString("en-GB")}`, x, y + 44);
   }
 }

@@ -1,5 +1,8 @@
+import Gallery, { FIRE } from "../gallery.js";
+import { drawGlow } from "../glow.js";
 import { recordedSongs } from "../songs/recorded.js";
 import SoundSet from "../sound-set.js";
+import Sparks from "../sparks.js";
 
 // Rocks: fly through a field of rocks, shoot them into smaller rocks,
 // and stay out of the way of what is left.
@@ -32,17 +35,43 @@ const SAUCERS = {
   small: { radius: 12, points: 1000, speed: 150, fireGap: 1.1 },
 };
 
+// The kinds of rock: plain, with molten veins, and frozen. The dust and the
+// sparks of each have their own colours.
+const KINDS = [
+  { name: "rock0", dust: "150 138 122", spark: "255 226 180" },
+  { name: "rock1", dust: "120 70 46", spark: "255 130 40" },
+  { name: "rock2", dust: "110 140 180", spark: "120 220 255" },
+];
+const TUMBLE_FRAMES = 32;
+const SHIP_FRAMES = 32;
+const SAUCER_FRAMES = 8;
+const PICTURES = new Gallery("rocks", {
+  rock0: { width: 192, height: 192 },
+  rock1: { width: 192, height: 192 },
+  rock2: { width: 192, height: 192 },
+  ship: { width: 144, height: 144 },
+  saucers: { width: 208, height: 208 },
+  space0: {},
+  space1: {},
+  space2: {},
+});
+const SPACES = 3;
+const SPACE_FADE = 2.5;
+const SPACE_SCALE = 0.84;
+// Dark enough to see at once what is near.
+const SPACE_LIGHT = 0.68;
+
 const COLOURS = {
-  background: "#0b0d12",
-  ship: "#ffd400",
-  flame: "#ff5a36",
-  rock: "#dfe5ee",
-  saucer: "#ff4d5a",
-  shot: "#ffffff",
-  enemyShot: "#ff8a92",
+  background: "#05070d",
+  ship: "255 190 60",
+  engine: "90 180 255",
+  shot: "255 214 90",
+  enemyShot: "255 70 120",
+  shield: "110 200 255",
+  saucer: "255 90 90",
   text: "#ffffff",
-  star: "#5b6577",
 };
+const FULL_TURN = Math.PI * 2;
 
 // How many recordings there are of every sound.
 const SOUNDS = new SoundSet("rocks", {
@@ -113,7 +142,9 @@ export default class Rocks {
     this.rocks = [];
     this.shots = [];
     this.enemyShots = [];
-    this.debris = [];
+    this.sparks = new Sparks();
+    this.chips = [];
+    this.spaceSince = -SPACE_FADE;
     this.saucer = null;
     this.saucerIn = 18;
     this.fireIn = 0;
@@ -123,12 +154,8 @@ export default class Rocks {
     this.endingIn = null;
     this.time = 0;
 
-    this.stars = Array.from({ length: 70 }, () => ({
-      x: this.random() * width,
-      y: this.random() * height,
-      size: 0.6 + this.random() * 1.2,
-    }));
-
+    PICTURES.preload(["rock0", "rock1", "rock2", "ship", "saucers"]);
+    FIRE.preload();
     SOUNDS.prepare(sound);
     this.spawnShip();
     this.startWave();
@@ -151,7 +178,9 @@ export default class Rocks {
     });
     this.shots = this.stepShort(this.shots, dt);
     this.enemyShots = this.stepShort(this.enemyShots, dt);
-    this.debris = this.stepShort(this.debris, dt);
+    this.sparks.step(dt);
+    this.chips = this.stepShort(this.chips, dt);
+    this.chips.forEach((chip) => (chip.angle += chip.spin * dt));
 
     this.collide();
     this.stepWave(dt);
@@ -205,6 +234,7 @@ export default class Rocks {
       if (Math.floor(this.time * 5) !== Math.floor((this.time - dt) * 5)) {
         this.play("thrust", { x: ship.x, volume: 0.5 });
       }
+      this.exhaust(ship);
     }
 
     const drag = Math.exp(-DRAG * dt);
@@ -240,22 +270,49 @@ export default class Rocks {
     this.fireIn = FIRE_GAP;
     // Shooting gives up the protection of a new ship.
     ship.safeFor = 0;
+    this.sparks.scatter({
+      x: ship.x + dx * 20,
+      y: ship.y + dy * 20,
+      count: 3,
+      speed: 70,
+      colour: COLOURS.shot,
+      life: 0.2,
+    });
     this.play("fire", { x: ship.x, volume: 0.6 });
   }
 
   // An emergency escape to a random place, which may be a worse one.
   jump() {
     const ship = this.ship;
-    this.burst(ship, COLOURS.ship, 8);
+    this.vanish(ship);
     ship.x = this.random() * this.width;
     ship.y = this.random() * this.height;
     ship.vx = 0;
     ship.vy = 0;
+    this.vanish(ship);
     this.play("jump", { x: ship.x });
   }
 
   loseShip() {
-    this.burst(this.ship, COLOURS.ship, 22);
+    const { x, y, vx, vy } = this.ship;
+    this.sparks.explode({
+      x,
+      y,
+      size: 62,
+      seconds: 1.3,
+      dx: vx / 4,
+      dy: vy / 4,
+    });
+    this.sparks.scatter({
+      x,
+      y,
+      count: 46,
+      speed: 330,
+      colour: COLOURS.ship,
+      life: 1.3,
+      size: 5,
+    });
+    this.sparks.shake(14);
     this.play("lost", { x: this.ship.x });
     this.ship = null;
     this.lives -= 1;
@@ -274,6 +331,8 @@ export default class Rocks {
   startWave() {
     this.wave += 1;
     this.waveIn = null;
+    this.spaceSince = this.wave > 1 ? this.time : -SPACE_FADE;
+    PICTURES.preload([this.spaceOf(this.wave), this.spaceOf(this.wave + 1)]);
     const count = Math.min(3 + this.wave, 11);
     for (let i = 0; i < count; i++) {
       this.rocks.push(this.makeRock("large", this.edgePoint()));
@@ -306,11 +365,11 @@ export default class Rocks {
     return point;
   }
 
-  makeRock(size, { x, y }) {
+  // Pieces are of the same kind as the rock they come from.
+  makeRock(size, { x, y, kind = Math.floor(this.random() * KINDS.length) }) {
     const { radius, speed } = ROCKS[size];
     const direction = this.random() * Math.PI * 2;
     const pace = speed * (0.7 + this.random() * 0.6) * (1 + this.wave * 0.05);
-    const corners = 11;
     return {
       size,
       x,
@@ -319,11 +378,8 @@ export default class Rocks {
       vx: Math.cos(direction) * pace,
       vy: Math.sin(direction) * pace,
       angle: direction,
-      spin: (this.random() - 0.5) * 1.6,
-      shape: Array.from({ length: corners }, (_, i) => ({
-        angle: (i / corners) * Math.PI * 2,
-        reach: 0.76 + this.random() * 0.32,
-      })),
+      spin: (this.random() - 0.5) * (size === "large" ? 2 : 3.6),
+      kind,
     };
   }
 
@@ -336,7 +392,7 @@ export default class Rocks {
         this.makeRock(smaller, rock)
       );
     }
-    this.burst(rock, COLOURS.rock, 8);
+    this.shatter(rock);
     this.play(`rock_${rock.size}`, { x: rock.x });
   }
 
@@ -421,7 +477,18 @@ export default class Rocks {
   }
 
   breakSaucer() {
-    this.burst(this.saucer, COLOURS.saucer, 16);
+    const { x, y, radius } = this.saucer;
+    this.sparks.explode({ x, y, size: 34 + radius, seconds: 1.1 });
+    this.sparks.scatter({
+      x,
+      y,
+      count: 34,
+      speed: 300,
+      colour: COLOURS.saucer,
+      life: 1.1,
+      size: 5,
+    });
+    this.sparks.shake(7);
     this.play("saucer_dies", { x: this.saucer.x });
     this.endSaucer();
   }
@@ -524,19 +591,73 @@ export default class Rocks {
     return this.distance(a, b) < a.radius + b.radius * 0.92;
   }
 
-  burst({ x, y }, colour, count) {
-    for (let i = 0; i < count; i++) {
-      const direction = this.random() * Math.PI * 2;
-      const speed = 30 + this.random() * 130;
-      this.debris.push({
+  // --- things to look at ---
+
+  // Dust, chips and a flash, more of it for a larger rock.
+  shatter({ x, y, vx, vy, radius, kind }) {
+    const { name, dust, spark } = KINDS[kind];
+    const { sparks } = this;
+    sparks.explode({ x, y, size: radius * 0.95, seconds: 0.7 });
+    sparks.smoke({
+      x,
+      y,
+      count: Math.ceil(radius / 6),
+      size: radius * 0.75,
+      colour: dust,
+      life: 1.3,
+    });
+    sparks.scatter({
+      x,
+      y,
+      count: 6 + Math.ceil(radius / 3),
+      speed: 130 + radius * 3,
+      colour: spark,
+    });
+    for (let i = 0; i < 3 + radius / 6; i++) {
+      const angle = Math.random() * FULL_TURN;
+      const speed = sparks.between(40, 190);
+      this.chips.push({
+        name,
         x,
         y,
-        vx: Math.cos(direction) * speed,
-        vy: Math.sin(direction) * speed,
-        life: 0.3 + this.random() * 0.6,
-        colour,
+        vx: vx / 2 + Math.cos(angle) * speed,
+        vy: vy / 2 + Math.sin(angle) * speed,
+        life: sparks.between(0.5, 1.3),
+        radius: sparks.between(1.5, 2 + radius / 11),
+        angle,
+        spin: sparks.between(-9, 9),
       });
     }
+    sparks.shake(radius / 11);
+  }
+
+  exhaust({ x, y, vx, vy, angle }) {
+    const { sparks } = this;
+    [-1, 1].forEach((side) => {
+      const back = 17;
+      const push = sparks.between(150, 260);
+      sparks.add({
+        kind: "spark",
+        x: x - Math.cos(angle) * back - Math.sin(angle) * side * 4,
+        y: y - Math.sin(angle) * back + Math.cos(angle) * side * 4,
+        dx: vx - Math.cos(angle) * push + sparks.between(-22, 22),
+        dy: vy - Math.sin(angle) * push + sparks.between(-22, 22),
+        life: sparks.between(0.12, 0.34),
+        size: sparks.between(4, 7),
+        colour: Math.random() < 0.7 ? COLOURS.engine : "255 170 90",
+      });
+    });
+  }
+
+  vanish({ x, y }) {
+    this.sparks.wave({ x, y, size: 70, colour: COLOURS.shield, life: 0.6 });
+    this.sparks.scatter({
+      x,
+      y,
+      count: 26,
+      speed: 220,
+      colour: COLOURS.shield,
+    });
   }
 
   // --- drawing ---
@@ -544,54 +665,74 @@ export default class Rocks {
   draw(context) {
     context.fillStyle = COLOURS.background;
     context.fillRect(0, 0, this.width, this.height);
+    context.save();
+    this.sparks.tremble(context);
+    this.drawSpace(context);
+    this.sparks.draw(context, { behind: true });
 
-    context.fillStyle = COLOURS.star;
-    this.stars.forEach(({ x, y, size }) => context.fillRect(x, y, size, size));
-
-    context.lineWidth = 2;
-    context.lineJoin = "round";
-    context.lineCap = "round";
-
-    this.rocks.forEach((rock) =>
-      this.drawWrapped(context, rock, () => this.drawRock(context, rock))
-    );
-    if (this.saucer) {
-      this.at(context, this.saucer.x, this.saucer.y, () =>
-        this.drawSaucer(context)
-      );
-    }
-    this.drawDots(context, this.shots, COLOURS.shot);
-    this.drawDots(context, this.enemyShots, COLOURS.enemyShot);
-
-    this.debris.forEach(({ x, y, life, colour }) => {
-      context.globalAlpha = Math.min(1, life * 2);
-      context.fillStyle = colour;
-      context.fillRect(x - 1, y - 1, 2.4, 2.4);
+    this.chips.forEach((chip) => {
+      context.globalAlpha = Math.min(1, chip.life * 3);
+      this.drawRock(context, chip, chip.name);
     });
     context.globalAlpha = 1;
-
-    // A new ship blinks while nothing can hit it.
-    const ship = this.ship;
-    if (ship && (ship.safeFor === 0 || Math.floor(this.time * 8) % 2 === 0)) {
-      this.drawWrapped(context, ship, () => {
-        context.rotate(ship.angle);
-        this.drawShip(context, ship.thrusting);
-      });
+    this.rocks.forEach((rock) =>
+      this.drawWrapped(rock, (x, y) =>
+        this.drawRock(context, { ...rock, x, y }, KINDS[rock.kind].name)
+      )
+    );
+    if (this.saucer) {
+      this.drawSaucer(context, this.saucer);
     }
+    this.shots.forEach((shot) => this.drawShot(context, shot, COLOURS.shot));
+    this.enemyShots.forEach((shot) =>
+      this.drawShot(context, shot, COLOURS.enemyShot)
+    );
+    if (this.ship) {
+      this.drawWrapped(this.ship, (x, y) =>
+        this.drawShip(context, { ...this.ship, x, y })
+      );
+    }
+    this.sparks.draw(context);
+    context.restore();
 
     this.drawStatus(context);
   }
 
-  at(context, x, y, draw) {
-    context.save();
-    context.translate(x, y);
-    draw();
-    context.restore();
+  spaceOf(wave) {
+    return `space${(wave - 1) % SPACES}`;
+  }
+
+  // Another part of space for every wave. It drifts by slowly.
+  drawSpace(context) {
+    const since = (this.time - this.spaceSince) / SPACE_FADE;
+    const layers = [[this.spaceOf(this.wave), Math.min(since, 1)]];
+    if (since < 1) {
+      layers.unshift([this.spaceOf(this.wave - 1), 1]);
+    }
+    layers.forEach(([name, alpha]) => {
+      const picture = PICTURES.picture(name);
+      if (!picture) {
+        return;
+      }
+      const width = picture.width * SPACE_SCALE;
+      const height = picture.height * SPACE_SCALE;
+      const roomX = width - this.width;
+      const roomY = height - this.height;
+      context.globalAlpha = alpha * SPACE_LIGHT;
+      context.drawImage(
+        picture,
+        -roomX * (0.5 + 0.45 * Math.sin(this.time / 41)),
+        -roomY * (0.5 + 0.45 * Math.sin(this.time / 57 + 1)),
+        width,
+        height
+      );
+    });
+    context.globalAlpha = 1;
   }
 
   // Something crossing an edge shows on both sides at once.
-  drawWrapped(context, { x, y, radius }, draw) {
-    const reach = radius * 1.6;
+  drawWrapped({ x, y, radius }, draw) {
+    const reach = radius * 1.8;
     const xs = [x];
     const ys = [y];
     if (x < reach) {
@@ -606,86 +747,122 @@ export default class Rocks {
     if (y > this.height - reach) {
       ys.push(y - this.height);
     }
-    xs.forEach((dx) => ys.forEach((dy) => this.at(context, dx, dy, draw)));
+    xs.forEach((dx) => ys.forEach((dy) => draw(dx, dy)));
   }
 
-  drawRock(context, rock) {
-    context.rotate(rock.angle);
-    context.beginPath();
-    rock.shape.forEach(({ angle, reach }) =>
-      context.lineTo(
-        Math.cos(angle) * rock.radius * reach,
-        Math.sin(angle) * rock.radius * reach
-      )
-    );
-    context.closePath();
-    context.fillStyle = COLOURS.background;
-    context.fill();
-    context.strokeStyle = COLOURS.rock;
-    context.stroke();
+  // The rock tumbles, so the light always comes from the same side. In between
+  // two frames, the next one shines through.
+  drawRock(context, { x, y, radius, angle }, name) {
+    const turns = (((angle / FULL_TURN) % 1) + 1) % 1;
+    const place = turns * TUMBLE_FRAMES;
+    const frame = Math.floor(place);
+    const scale = radius / 77;
+    const alpha = context.globalAlpha;
+    PICTURES.draw(context, name, { frame, x, y, scale, alpha });
+    PICTURES.draw(context, name, {
+      frame: (frame + 1) % TUMBLE_FRAMES,
+      x,
+      y,
+      scale,
+      alpha: alpha * (place - frame),
+    });
   }
 
-  drawShip(context, thrusting) {
-    if (thrusting && Math.floor(this.time * 24) % 2 === 0) {
-      context.strokeStyle = COLOURS.flame;
-      context.beginPath();
-      context.moveTo(-9, -5);
-      context.lineTo(-22, 0);
-      context.lineTo(-9, 5);
-      context.stroke();
+  drawShip(context, { x, y, angle, thrusting, safeFor }) {
+    if (thrusting) {
+      const flicker = 0.75 + 0.25 * Math.sin(this.time * 70);
+      drawGlow(context, {
+        x: x - Math.cos(angle) * 21,
+        y: y - Math.sin(angle) * 21,
+        radius: 11,
+        long: 2,
+        turn: angle + Math.PI / 2,
+        colour: COLOURS.engine,
+        alpha: flicker,
+      });
     }
-    context.strokeStyle = COLOURS.ship;
-    context.beginPath();
-    context.moveTo(17, 0);
-    context.lineTo(-12, -10);
-    context.lineTo(-7, 0);
-    context.lineTo(-12, 10);
-    context.closePath();
-    context.stroke();
-  }
+    this.drawHull(context, { x, y, angle });
 
-  drawSaucer(context) {
-    const r = this.saucer.radius;
-    context.strokeStyle = COLOURS.saucer;
-    context.beginPath();
-    context.moveTo(-r * 1.3, 0);
-    context.lineTo(-r * 0.5, -r * 0.45);
-    context.lineTo(r * 0.5, -r * 0.45);
-    context.lineTo(r * 1.3, 0);
-    context.lineTo(r * 0.5, r * 0.5);
-    context.lineTo(-r * 0.5, r * 0.5);
-    context.closePath();
-    context.moveTo(-r * 1.3, 0);
-    context.lineTo(r * 1.3, 0);
-    context.moveTo(-r * 0.5, -r * 0.45);
-    context.lineTo(-r * 0.25, -r * 0.9);
-    context.lineTo(r * 0.25, -r * 0.9);
-    context.lineTo(r * 0.5, -r * 0.45);
-    context.stroke();
-  }
-
-  drawDots(context, dots, colour) {
-    context.fillStyle = colour;
-    dots.forEach(({ x, y, radius }) => {
+    // Nothing can hit a new ship for a while.
+    if (safeFor > 0) {
+      const alpha =
+        Math.min(safeFor, 1) * (0.7 + 0.3 * Math.sin(this.time * 9));
+      const bubble = context.createRadialGradient(x, y, 14, x, y, 31);
+      bubble.addColorStop(0, `rgb(${COLOURS.shield} / 0%)`);
+      bubble.addColorStop(0.8, `rgb(${COLOURS.shield} / ${alpha * 30}%)`);
+      bubble.addColorStop(0.95, `rgb(${COLOURS.shield} / ${alpha * 90}%)`);
+      bubble.addColorStop(1, `rgb(${COLOURS.shield} / 0%)`);
+      context.fillStyle = bubble;
       context.beginPath();
-      context.arc(x, y, radius, 0, Math.PI * 2);
+      context.arc(x, y, 31, 0, FULL_TURN);
       context.fill();
+    }
+  }
+
+  // The nearest picture, turned the last bit.
+  drawHull(context, { x, y, angle, scale = 0.38 }) {
+    const step = FULL_TURN / SHIP_FRAMES;
+    const nearest = Math.round(angle / step);
+    PICTURES.draw(context, "ship", {
+      frame: ((nearest % SHIP_FRAMES) + SHIP_FRAMES) % SHIP_FRAMES,
+      x,
+      y,
+      scale,
+      turn: angle - nearest * step,
+    });
+  }
+
+  drawSaucer(context, { x, y, size, radius, vx, vy }) {
+    const small = size === "small";
+    const beat = 0.6 + 0.4 * Math.sin(this.time * 12);
+    drawGlow(context, {
+      x,
+      y: y + radius * 0.3,
+      radius: radius * 2.3,
+      colour: small ? "255 60 190" : "255 120 60",
+      alpha: 0.45 * beat,
+    });
+    PICTURES.draw(context, "saucers", {
+      frame:
+        (Math.floor(this.time * (small ? 24 : 14)) % SAUCER_FRAMES) +
+        (small ? SAUCER_FRAMES : 0),
+      x,
+      y,
+      scale: radius / (small ? 58 : 64),
+      turn: Math.sign(vx) * 0.05 + vy / 900,
+    });
+  }
+
+  drawShot(context, { x, y, vx, vy }, colour) {
+    const turn = Math.atan2(vy, vx) + Math.PI / 2;
+    drawGlow(context, { x, y, radius: 11, long: 2, turn, colour });
+    drawGlow(context, {
+      x,
+      y,
+      radius: 4.5,
+      long: 2.8,
+      turn,
+      colour: "255 255 255",
     });
   }
 
   drawStatus(context) {
     context.fillStyle = COLOURS.text;
+    context.shadowColor = "rgb(0 0 0 / 80%)";
+    context.shadowBlur = 6;
     context.textBaseline = "top";
     context.textAlign = "left";
-    context.font = "600 30px 'Barlow Condensed', ui-monospace, monospace";
-    context.fillText(this.score.toLocaleString("en-GB"), 20, 16);
+    context.font = "600 32px 'Barlow Condensed', ui-monospace, monospace";
+    context.fillText(this.score.toLocaleString("en-GB"), 20, 14);
+    context.shadowBlur = 0;
 
     // More than six spare ships would run into the score.
     for (let i = 0; i < Math.min(this.lives, 6); i++) {
-      this.at(context, this.width - 28 - i * 26, 32, () => {
-        context.rotate(-Math.PI / 2);
-        context.scale(0.7, 0.7);
-        this.drawShip(context, false);
+      this.drawHull(context, {
+        x: this.width - 30 - i * 32,
+        y: 32,
+        angle: -Math.PI / 2,
+        scale: 0.25,
       });
     }
   }

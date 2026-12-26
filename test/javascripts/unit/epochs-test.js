@@ -720,7 +720,7 @@ module("Discourse Arcade | Unit | epochs", function () {
   });
 
   test("every picture is there, in the right size", async function (assert) {
-    const names = ["leaders", "fire"];
+    const names = ["leaders", "elements", "pit", "void"];
     const both = ["machines"];
     ["red", "grass", "snow", "sand"].forEach((terrain) =>
       [0, 1, 2].forEach((shape) => names.push(`${terrain}-${shape}`))

@@ -1,3 +1,5 @@
+import { FIRE, FIRE_FRAMES } from "../../gallery.js";
+import { drawGlow } from "../../glow.js";
 import { art, DETAIL, drawFrame, makeCanvas, preload, SHEETS } from "./art.js";
 import {
   ATTACK,
@@ -39,7 +41,7 @@ const SITE_HEIGHT = 120;
 const MEN_PER_MACHINE = 10;
 const HEAVY_EVERY = 2.6;
 const FALLEN_SECONDS = 6;
-const EXPLOSION_SECONDS = 0.7;
+const EXPLOSION_SECONDS = 0.9;
 const CLOUD_SECONDS = 3.2;
 const MOST_PUFFS = 220;
 // How many figures of each kind fit; larger groups are shown at this size.
@@ -109,7 +111,8 @@ export default class Scene {
     this.lanes = Math.floor((this.floor - FIELD.top) / 21);
     // Lands whose tower was attacked. A new tower is low but not damaged.
     this.scorched = new WeakSet();
-    preload(["fire", "machines", "machines-tint"]);
+    preload(["machines", "machines-tint", "pit"]);
+    FIRE.preload(["air", "ground"]);
   }
 
   // If there is a fight here.
@@ -1016,9 +1019,20 @@ export default class Scene {
       .forEach((machine) => this.paintedMachine(context, machine).paint());
     this.paintPuffs(context);
     this.explosions.forEach(({ x, y, since, scale }) => {
-      const frame = ((this.time - since) / EXPLOSION_SECONDS) * 8;
-      drawFrame(context, art("fire"), SHEETS.fire, Math.floor(frame), x, y, {
-        scale,
+      const share = (this.time - since) / EXPLOSION_SECONDS;
+      drawGlow(context, {
+        x,
+        y: y - 14,
+        radius: 78 * scale,
+        colour: "255 160 70",
+        alpha: (1 - share) ** 2,
+      });
+      FIRE.draw(context, "air", {
+        frame: Math.min(Math.floor(share * FIRE_FRAMES.air), 15),
+        x,
+        y: y - 12,
+        scale: scale * 0.62,
+        turn: since * 7,
       });
     });
     this.paintMissiles(context);
@@ -1096,19 +1110,7 @@ export default class Scene {
     return [
       {
         y: y - 30,
-        paint: () => {
-          const ring = (width, colour, drop = 0) => {
-            context.fillStyle = colour;
-            context.beginPath();
-            context.ellipse(x, y + drop, width, width * 0.5, 0, 0, Math.PI * 2);
-            context.fill();
-          };
-          ring(58, "rgb(60 38 20 / 45%)", 5);
-          ring(52, "#8d6a43");
-          ring(46, "#5d4128", 2);
-          ring(36, "#3a2716", 5);
-          ring(24, "#1d130b", 8);
-        },
+        paint: () => drawFrame(context, art("pit"), SHEETS.site, 0, x, y),
       },
     ];
   }
@@ -1189,17 +1191,19 @@ export default class Scene {
     const since = this.time - this.cloudFrom;
     if (since < CLOUD_SECONDS) {
       const share = since / CLOUD_SECONDS;
-      context.globalAlpha = Math.min(1, (1 - share) * 3);
-      drawFrame(
-        context,
-        art("fire"),
-        SHEETS.fire,
-        8 + Math.floor(share ** 0.7 * 8),
-        TOWER.x,
-        TOWER.y + 60,
-        { scale: 1.9 }
-      );
-      context.globalAlpha = 1;
+      drawGlow(context, {
+        x: TOWER.x,
+        y: TOWER.y - 40,
+        radius: 420,
+        colour: "255 170 90",
+        alpha: (1 - share) ** 2,
+      });
+      FIRE.draw(context, "ground", {
+        frame: Math.floor(share ** 0.8 * FIRE_FRAMES.ground),
+        x: TOWER.x,
+        y: TOWER.y + 62,
+        scale: 1.75,
+      });
     }
   }
 

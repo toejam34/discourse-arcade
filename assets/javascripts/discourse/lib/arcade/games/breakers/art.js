@@ -11,9 +11,7 @@ export function art(name) {
     const image = new Image();
     const entry = { image, ready: false };
     image.onload = () => (entry.ready = true);
-    // Explosions look the same in every game.
-    const folder = name === "fire" ? "epochs" : "breakers";
-    image.src = getURL(asset(`images/${folder}/${name}.webp`));
+    image.src = getURL(asset(`images/breakers/${name}.webp`));
     pictures.set(name, entry);
   }
   const { image, ready } = pictures.get(name);
@@ -48,7 +46,6 @@ const SHEETS = {
   limbs: { width: 192, height: 192, x: 96, y: 96 },
   boss: { width: 768, height: 704, x: 384, y: 352 },
   walls: { width: 256, height: 256, x: 128, y: 128 },
-  fire: { width: 240, height: 260, x: 120, y: 160 },
 };
 
 export function drawFrame(

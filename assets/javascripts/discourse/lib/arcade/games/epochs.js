@@ -2,7 +2,7 @@ import { i18n } from "discourse-i18n";
 import { asset } from "../asset.js";
 import { recordedSongs } from "../songs/recorded.js";
 import SoundSet from "../sound-set.js";
-import { art, drawFrame, makeCanvas, preload, SHEETS } from "./epochs/art.js";
+import { art, drawFrame, preload, SHEETS } from "./epochs/art.js";
 import { drawElement } from "./epochs/elements.js";
 import Panel, { PAGES } from "./epochs/panel.js";
 import Scene, { preloadLands, WIDTH as SCENE_WIDTH } from "./epochs/scene.js";
@@ -1191,8 +1191,20 @@ export default class Epochs {
   // --- space, and the panels that float in it ---
 
   drawSpace(context) {
-    this.space ??= this.makeSpace();
-    context.drawImage(this.space, 0, 0);
+    context.fillStyle = "#02020a";
+    context.fillRect(0, 0, this.width, this.height);
+    const picture = art("void");
+    if (picture) {
+      context.drawImage(picture, 0, 0);
+    }
+    // They stay clear of the words on the panel.
+    const { view } = this;
+    this.stars ??= Array.from({ length: 11 }, () => ({
+      x: view.x + Math.random() * view.width,
+      y: view.y + Math.random() * view.height,
+      size: 5 + Math.random() * 8,
+      phase: Math.random() * 6,
+    }));
     // A few of the stars twinkle.
     this.stars.forEach(({ x, y, size, phase }) => {
       const glint = size * (0.7 + 0.3 * Math.sin(this.time * 2 + phase));
@@ -1204,36 +1216,6 @@ export default class Epochs {
       context.arc(x, y, glint * 0.38, 0, Math.PI * 2);
       context.fill();
     });
-  }
-
-  makeSpace() {
-    const { width, height } = this;
-    const canvas = makeCanvas(width, height);
-    const context = canvas.getContext("2d");
-    context.fillStyle = "#02020a";
-    context.fillRect(0, 0, width, height);
-    const spread = (size) =>
-      (Math.random() + Math.random() + Math.random() - 1.5) * size;
-    // Clouds of blue dust.
-    for (let cloud = 0; cloud < 9; cloud++) {
-      const x = Math.random() * width;
-      const y = Math.random() * height;
-      const size = 110 + Math.random() * 190;
-      for (let i = 0; i < 2600; i++) {
-        context.fillStyle = ["#1a2a9c", "#101a66", "#3f5fe0", "#0b1040"][i % 4];
-        const dot = i % 9 ? 1.5 : 2.5;
-        context.fillRect(x + spread(size), y + spread(size), dot, dot);
-      }
-    }
-    // The bright ones stay clear of the words on the panel.
-    const { view } = this;
-    this.stars = Array.from({ length: 11 }, () => ({
-      x: view.x + Math.random() * view.width,
-      y: view.y + Math.random() * view.height,
-      size: 5 + Math.random() * 8,
-      phase: Math.random() * 6,
-    }));
-    return canvas;
   }
 
   panel(context, { x, y, width, height }) {

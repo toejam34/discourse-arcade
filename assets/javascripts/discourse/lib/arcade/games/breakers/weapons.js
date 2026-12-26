@@ -1,6 +1,6 @@
+import { drawGlow } from "../../glow.js";
 import { ARSENAL_GAPS, drawPods, fireArsenal } from "./arsenal.js";
 import { drawFrame } from "./art.js";
-import { drawGlow } from "./glow.js";
 
 // Everything the ship can shoot with. All of it fires at once, and each kind
 // can be fitted a few times. It has a level for each time, from 1.

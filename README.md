@@ -85,9 +85,7 @@ export default class MyGame {
 
   // The size of the playing field in the game's own units.
   static size({ portrait }) {
-    return portrait
-      ? { width: 640, height: 780 }
-      : { width: 960, height: 640 };
+    return portrait ? { width: 640, height: 780 } : { width: 960, height: 640 };
   }
 
   score = 0; // a whole number, higher is better
@@ -124,8 +122,10 @@ given a slightly low-quality sound to suit the period. The words are in
 many lines there are for each event. To use a real voice, record the same lines
 and save them as MP3 files under the same names.
 
-The pictures for Epochs and Breakers are in `public/images`. They are
-original 3D models, made and rendered with Blender. A `-tint` picture marks the
+The pictures are in `public/images`, in a folder for each game. They are
+original 3D models, made and rendered with Blender. The skies, and the fire that
+all games share, are computed from noise. A `Gallery` draws the frames of a sheet,
+and `Sparks` takes care of explosions, smoke and sparks. A `-tint` picture marks the
 parts of its namesake that take the colour of a tribe. The rules of the game
 are in `lib/arcade/games/epochs/world.js`, apart from everything that
 draws, and how the rivals play is in `rivals.js`.

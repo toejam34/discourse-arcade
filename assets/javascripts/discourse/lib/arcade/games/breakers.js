@@ -1,4 +1,6 @@
 import { i18n } from "discourse-i18n";
+import { FIRE, FIRE_FRAMES } from "../gallery.js";
+import { drawGlow, drawWave } from "../glow.js";
 import { recordedSongs } from "../songs/recorded.js";
 import SoundSet from "../sound-set.js";
 import {
@@ -13,7 +15,6 @@ import {
 } from "./breakers/arsenal.js";
 import { art, drawFrame, preload } from "./breakers/art.js";
 import { drawFoe, spawn, stepFoe } from "./breakers/foes.js";
-import { drawGlow, drawWave } from "./breakers/glow.js";
 import Guardian, { halfwayKind } from "./breakers/guardians.js";
 import {
   CELL,
@@ -23,7 +24,12 @@ import {
   makeLevel,
   restartBefore,
 } from "./breakers/levels.js";
-import { drawDarkness, drawSpace, drawWalls } from "./breakers/scenery.js";
+import {
+  drawDarkness,
+  drawSpace,
+  drawSpores,
+  drawWalls,
+} from "./breakers/scenery.js";
 import {
   find,
   isFull,
@@ -259,7 +265,8 @@ export default class Breakers {
     this.endingIn = null;
     this.message = null;
     SOUNDS.prepare(this.sound);
-    preload(["ship", "foes", "limbs", "fire", "dot"]);
+    preload(["ship", "foes", "limbs", "dot"]);
+    FIRE.preload(["air"]);
     this.startLevel(0);
     this.spawnShip();
   }
@@ -1340,7 +1347,14 @@ export default class Breakers {
   }
 
   explode(x, y, size, { wait = 0, quiet = false, sound } = {}) {
-    this.sparks.push({ age: -wait, x, y, life: 0.6, blast: size });
+    this.sparks.push({
+      age: -wait,
+      x,
+      y,
+      life: 0.75,
+      blast: size,
+      turn: Math.random() * 6,
+    });
     this.shake = Math.min(this.shake + (size > 1 ? size * 0.25 : 0), 0.9);
     for (let i = 0; i < 5 * size; i++) {
       this.spark({
@@ -1419,6 +1433,7 @@ export default class Breakers {
     } else {
       this.drawShip(context);
     }
+    drawSpores(context, this);
     this.drawSparks(context);
     this.enemyShots.forEach((shot) => this.drawEnemyShot(context, shot));
     context.restore();
@@ -1596,13 +1611,14 @@ export default class Breakers {
       .forEach((spark) => this.drawBlast(context, spark));
   }
 
-  drawBlast(context, { x, y, age, life, blast }) {
+  drawBlast(context, { x, y, age, life, blast, turn }) {
     const share = age / life;
-    drawFrame(context, "fire", {
-      column: Math.min(Math.floor(share * 8), 7),
+    FIRE.draw(context, "air", {
+      frame: Math.floor(share * FIRE_FRAMES.air),
       x,
       y,
-      size: 0.62 * blast,
+      scale: 0.5 * blast,
+      turn,
     });
     drawGlow(context, {
       x,

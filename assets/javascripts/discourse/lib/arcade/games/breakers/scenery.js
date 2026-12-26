@@ -1,5 +1,6 @@
+import Gallery from "../../gallery.js";
+import { drawGlow } from "../../glow.js";
 import { art, drawFrame } from "./art.js";
-import { drawGlow } from "./glow.js";
 import { CELL, LEVELS } from "./levels.js";
 
 // What the player flies past, from the back to the front: dust, two layers
@@ -18,6 +19,17 @@ const LAMPS = [
   "255 180 50",
   "255 70 110",
 ];
+// The gas far behind everything, for every level. It moves by very slowly.
+const SKIES = new Gallery("rocks");
+const GAS = ["space1", "space2", "space1", "space2", "space0"];
+const GAS_LIGHT = [0.5, 0.55, 0.45, 0.4, 0.6];
+// Glowing specks that float about, some of them close by.
+const SPORES = Array.from({ length: 46 }, (_, index) => ({
+  x: (index * 0.4142135) % 1,
+  y: (index * 0.7320508) % 1,
+  near: 0.35 + ((index * 0.2360679) % 1) ** 2,
+  phase: index * 1.7,
+}));
 const STARS = Array.from({ length: 150 }, (_, index) => ({
   x: (index * 0.6180339) % 1,
   y: (index * 0.7548776) % 1,
@@ -53,6 +65,22 @@ export function drawSpace(context, { level, floor, time, width, height }) {
   sky.addColorStop(1, bottom);
   context.fillStyle = sky;
   context.fillRect(0, 0, width, height);
+
+  const gas = SKIES.picture(GAS[place]);
+  if (gas) {
+    const scale = Math.max(width / gas.width, height / gas.height) * 1.25;
+    const [wide, tall] = [gas.width * scale, gas.height * scale];
+    const along = 0.5 + 0.5 * Math.sin(floor / 9000);
+    context.globalAlpha = GAS_LIGHT[place];
+    context.drawImage(
+      gas,
+      (width - wide) / 2,
+      (height - tall) * (1 - along),
+      wide,
+      tall
+    );
+    context.globalAlpha = 1;
+  }
 
   context.fillStyle = "#dfe8ff";
   STARS.forEach(({ x, y, size, speed }, index) => {
@@ -192,4 +220,17 @@ export function drawDarkness(
       alpha: 0.1 + 0.03 * Math.sin(time * 0.7 + index),
     });
   }
+}
+
+export function drawSpores(context, { width, height, level, time, floor }) {
+  const tall = height + 80;
+  SPORES.forEach(({ x, y, near, phase }) =>
+    drawGlow(context, {
+      x: x * width + Math.sin(time * 0.5 + phase) * 46 * near,
+      y: ((y * tall + floor * (0.8 + near) + time * 14) % tall) - 40,
+      radius: 3 + near * 9,
+      colour: LAMPS[level % LEVELS],
+      alpha: (0.35 + 0.3 * Math.sin(time * 1.6 + phase)) * (1.15 - near * 0.5),
+    })
+  );
 }

@@ -81,7 +81,6 @@ export const SHEETS = {
   tower: { width: 320, height: 320, x: 140, y: 225, columns: 3 },
   site: { width: 270, height: 230, x: 115, y: 160, columns: 1 },
   machines: { width: 224, height: 150, x: 104, y: 122, columns: 4 },
-  fire: { width: 240, height: 260, x: 120, y: 225, columns: 8 },
 };
 
 export function drawFrame(

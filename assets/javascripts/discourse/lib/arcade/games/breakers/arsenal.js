@@ -1,5 +1,5 @@
+import { drawGlow, drawWave } from "../../glow.js";
 import { drawFrame } from "./art.js";
-import { drawGlow, drawWave } from "./glow.js";
 
 // The stranger half of what the ship can shoot with. Each has a level from 1,
 // like everything in weapons.js, which calls this.

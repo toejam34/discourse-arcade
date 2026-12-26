@@ -1,5 +1,5 @@
+import { drawGlow } from "../../glow.js";
 import { drawFrame } from "./art.js";
-import { drawGlow } from "./glow.js";
 import { CELL } from "./levels.js";
 
 // What crawls out of the dark. Each has a row on the sheet of pictures. Those on the

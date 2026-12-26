@@ -1,5 +1,6 @@
+import { FIRE } from "../../gallery.js";
+import { drawGlow } from "../../glow.js";
 import { drawFrame } from "./art.js";
-import { drawGlow } from "./glow.js";
 
 // The large aliens at the middle and the end of every level. They are armoured,
 // apart from an eye that opens now and then, or once other parts are broken.
@@ -402,8 +403,9 @@ export default class Guardian {
         colour: "255 120 30",
         alpha: 0.75 + beat * 0.2,
       });
-      const column = Math.floor(this.age * 10 + index * 3) % 8;
-      drawFrame(context, "fire", { column, x, y: y + 6, size: 0.34 });
+      // Only the frames that burn.
+      const frame = 2 + (Math.floor(this.age * 12 + index * 3) % 7);
+      FIRE.draw(context, "air", { frame, x, y, scale: 0.26, turn: index * 2 });
     }
   }
 

@@ -20,13 +20,13 @@ function light(colour) {
 }
 
 // Colours are written as "255 120 40". A long light is `long` times as tall
-// as it is wide.
+// as it is wide. Smoke uses another blend, because it only covers.
 export function drawGlow(
   context,
-  { x, y, radius, colour, alpha = 1, turn = 0, long = 1 }
+  { x, y, radius, colour, alpha = 1, turn = 0, long = 1, blend = "lighter" }
 ) {
   context.save();
-  context.globalCompositeOperation = "lighter";
+  context.globalCompositeOperation = blend;
   context.globalAlpha = Math.min(alpha, 1);
   context.translate(x, y);
   if (turn) {
