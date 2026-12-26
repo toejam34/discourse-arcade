@@ -20,7 +20,11 @@ function seededRandom(seed) {
 }
 
 function newGame(seed = 1) {
-  return new Breakers({ width: 1200, height: 1500, random: seededRandom(seed) });
+  return new Breakers({
+    width: 1520,
+    height: 2100,
+    random: seededRandom(seed),
+  });
 }
 
 function run(game, seconds, { held = [], pressed = [], ...input } = {}) {
@@ -58,7 +62,7 @@ module("Discourse Arcade | Unit | breakers", function () {
     game.ship.y = game.height - 46;
     run(game, 10, { held: ["down"] });
     assert.true(game.scroll < furthest);
-    assert.true(game.scroll >= furthest - 485);
+    assert.true(game.scroll >= furthest - 645);
     assert.strictEqual(game.ships, 3);
   });
 
@@ -82,7 +86,7 @@ module("Discourse Arcade | Unit | breakers", function () {
     game.enemyShots.push({ x: game.ship.x, y: game.ship.y, dx: 0, dy: 0 });
     run(game, STEP);
     assert.strictEqual(game.times, 1);
-    assert.strictEqual(game.armour, 88);
+    assert.strictEqual(game.armour, 84);
   });
 
   test("a guardian is only hurt in its weak spot", function (assert) {
@@ -145,6 +149,61 @@ module("Discourse Arcade | Unit | breakers", function () {
     assert.true(game.shots.length > 10);
   });
 
+  test("a shield takes one hit, then has to charge again", function (assert) {
+    const game = emptyGame();
+    const hit = () => {
+      game.ship.safeFor = 0;
+      game.enemyShots.push({ x: game.ship.x, y: game.ship.y, dx: 0, dy: 0 });
+      run(game, STEP);
+    };
+    game.fitted = { shield: 1 };
+    run(game, 1.1);
+    hit();
+    assert.strictEqual(game.armour, 100);
+    hit();
+    assert.strictEqual(game.armour, 84);
+    run(game, 10.1);
+    hit();
+    assert.strictEqual(game.armour, 84);
+  });
+
+  test("every gun hurts what is in front of it", function (assert) {
+    [
+      "wave",
+      "ricochet",
+      "acid",
+      "arc",
+      "claw",
+      "cluster",
+      "pod",
+      "rail",
+      "vortex",
+    ].forEach((key) => {
+      const game = emptyGame();
+      game.fitted = { [key]: 2 };
+      const { x, y } = game.ship;
+      // A row of them, and none of them moves.
+      for (let i = -9; i <= 9; i++) {
+        game.foes.push({
+          kind: "still",
+          x: x + i * 45,
+          y: y - 420,
+          radius: 22,
+          health: 1_000,
+          points: 0,
+          crystals: 0,
+        });
+      }
+      // Without the usual guns, which hurt them too.
+      game.ship.due = { guns: Infinity };
+      run(game, 3, { held: ["fire"] });
+      assert.true(
+        game.foes.some(({ health }) => health < 1_000),
+        key
+      );
+    });
+  });
+
   test("a dive keeps the ship out of reach, a zap clears the screen", function (assert) {
     const game = emptyGame();
     game.fitted = { dive: 1, zap: 1 };
@@ -165,18 +224,18 @@ module("Discourse Arcade | Unit | breakers", function () {
   test("a lost ship starts again at the last restart position", function (assert) {
     const game = emptyGame();
     game.fitted = { rapid: 2, laser: 1 };
-    game.scroll = game.furthest = 70 * CELL;
+    game.scroll = game.furthest = 90 * CELL;
     game.loseShip();
     run(game, 1.5);
     assert.true(!!game.ship);
-    assert.true(game.scroll >= 58 * CELL);
-    assert.true(game.scroll < 61 * CELL);
+    assert.true(game.scroll >= 74 * CELL);
+    assert.true(game.scroll < 77 * CELL);
     assert.deepEqual(game.fitted, { rapid: 0, laser: 1 });
   });
 
   test("every level can be flown through", function (assert) {
     // From the start to the end, moving one block at a time past the walls.
-    [12, 13, 15].forEach((columns) => {
+    [15, 16, 19].forEach((columns) => {
       for (let level = 0; level < 5; level++) {
         const { rows } = makeLevel(level, seededRandom(level + 5), columns);
         let open = new Set(rows[0].keys());
@@ -185,7 +244,11 @@ module("Discourse Arcade | Unit | breakers", function () {
           const next = new Set([...open].filter((at) => !solid(row[at])));
           [...next].forEach((at) => {
             for (const step of [-1, 1]) {
-              for (let to = at + step; to in row && !solid(row[to]); to += step) {
+              for (
+                let to = at + step;
+                to in row && !solid(row[to]);
+                to += step
+              ) {
                 next.add(to);
               }
             }

@@ -11,7 +11,13 @@ const SPACE = [
   ["#060403", "#170e08"],
   ["#040309", "#120a1e"],
 ];
-const LAMPS = ["120 200 255", "255 110 30", "170 255 50", "255 180 50", "255 70 110"];
+const LAMPS = [
+  "120 200 255",
+  "255 110 30",
+  "170 255 50",
+  "255 180 50",
+  "255 70 110",
+];
 const STARS = Array.from({ length: 150 }, (_, index) => ({
   x: (index * 0.6180339) % 1,
   y: (index * 0.7548776) % 1,
@@ -137,10 +143,13 @@ export function drawWalls(context, game) {
 // by it, only the place itself. It is soft, so it is painted small.
 const DARK_SCALE = 1 / 8;
 const DARKNESS = 0.5;
-const MIST = 7;
+const MIST = 9;
 let dark = null;
 
-export function drawDarkness(context, { ship, width, height, level, time, floor }) {
+export function drawDarkness(
+  context,
+  { ship, width, height, level, time, floor }
+) {
   dark ??= document.createElement("canvas");
   dark.width = Math.ceil(width * DARK_SCALE);
   dark.height = Math.ceil(height * DARK_SCALE);
@@ -151,24 +160,24 @@ export function drawDarkness(context, { ship, width, height, level, time, floor 
   if (ship) {
     shade.globalCompositeOperation = "destination-out";
     const { x, y } = ship;
-    const beam = shade.createRadialGradient(x, y, 40, x, y, 980);
+    const beam = shade.createRadialGradient(x, y, 40, x, y, 1350);
     beam.addColorStop(0, "rgb(0 0 0 / 80%)");
     beam.addColorStop(1, "rgb(0 0 0 / 0%)");
     shade.fillStyle = beam;
     // Wide and faint at the edge, narrow and bright in the middle.
-    [330, 230, 130].forEach((wide) => {
+    [420, 290, 160].forEach((wide) => {
       shade.beginPath();
       shade.moveTo(x - 24, y - 20);
-      shade.lineTo(x - wide, y - 980);
-      shade.lineTo(x + wide, y - 980);
+      shade.lineTo(x - wide, y - 1350);
+      shade.lineTo(x + wide, y - 1350);
       shade.lineTo(x + 24, y - 20);
       shade.fill();
     });
-    const halo = shade.createRadialGradient(x, y, 0, x, y, 330);
+    const halo = shade.createRadialGradient(x, y, 0, x, y, 390);
     halo.addColorStop(0, "rgb(0 0 0 / 85%)");
     halo.addColorStop(1, "rgb(0 0 0 / 0%)");
     shade.fillStyle = halo;
-    shade.fillRect(x - 330, y - 330, 660, 660);
+    shade.fillRect(x - 390, y - 390, 780, 780);
   }
   context.drawImage(dark, 0, 0, width, height);
 

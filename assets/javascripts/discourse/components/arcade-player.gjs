@@ -156,6 +156,8 @@ export default class ArcadePlayer extends Component {
       onStageWon: this.stageWon,
     });
     this.phase = "playing";
+    // A tall field takes up the whole window, below the header.
+    this.canvas.scrollIntoView({ block: "center" });
     this.sound.playSong(this.args.game.music ?? null);
     this.runner.start();
   }

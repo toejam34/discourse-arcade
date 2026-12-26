@@ -51,19 +51,19 @@
     font-size: 3em;
 
     &.--rocks {
-      background-image: url("/plugins/discourse-arcade/images/rocks.svg?v=0.12.0");
+      background-image: url("/plugins/discourse-arcade/images/rocks.svg?v=0.13.0");
     }
 
     &.--defence {
-      background-image: url("/plugins/discourse-arcade/images/defence.svg?v=0.12.0");
+      background-image: url("/plugins/discourse-arcade/images/defence.svg?v=0.13.0");
     }
 
     &.--epochs {
-      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.12.0");
+      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.13.0");
     }
 
     &.--breakers {
-      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.12.0");
+      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.13.0");
     }
 
     &.--breakers,
@@ -133,7 +133,7 @@
     // Keep the whole field on screen: never taller than the window allows.
     width: min(
       100%,
-      calc((100dvh - 14em) * var(--arcade-width) / var(--arcade-height))
+      calc((100dvh - 9em) * var(--arcade-width) / var(--arcade-height))
     );
     min-width: min(100%, 18em);
     margin-inline: auto;

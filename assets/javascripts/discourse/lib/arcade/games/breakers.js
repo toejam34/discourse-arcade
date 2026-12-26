@@ -1,5 +1,15 @@
 import { i18n } from "discourse-i18n";
 import { recordedSong } from "../songs/recorded.js";
+import {
+  bounce,
+  corrode,
+  drawArsenalShot,
+  drawBolts,
+  drawShield,
+  guideShot,
+  splinters,
+  stepAcid,
+} from "./breakers/arsenal.js";
 import { art, drawFrame, preload } from "./breakers/art.js";
 import { drawFoe, spawn, stepFoe } from "./breakers/foes.js";
 import { drawGlow, drawWave } from "./breakers/glow.js";
@@ -33,24 +43,28 @@ import {
 
 // Breakers: a lone gunship against what has nested in a dead colony, down to
 // the heart of the hive. Kills leave crystals behind, to spend in the shop.
-const SCROLL = 100;
-const BACKWARDS = 145;
+const SCROLL = 125;
+const BACKWARDS = 190;
 // How far back the ground can be rolled.
-const MOST_BACK = 480;
-const SHIP_SPEED = 450;
+const MOST_BACK = 640;
+const SHIP_SPEED = 580;
+// How far from the bottom it starts.
+const SHIP_START = 240;
 // Every engine that is fitted adds this.
-const ENGINE_SPEED = 65;
+const ENGINE_SPEED = 75;
 const SHIP_RADIUS = 19;
 // The scale of the picture of the ship, and of what is bolted onto it.
 const SHIP_SIZE = 0.42;
 const KIT_SIZE = 0.3;
 // Enemy shots cross the large field faster than their given speed.
-const QUICK = 1.5;
+const QUICK = 2.25;
 const PAGE = 640;
 const START_SHIPS = 3;
 const ARMOUR = 100;
 const PLATING = 50;
 const SAFE_SECONDS = 2.6;
+// One bump at a time, even in the middle of a swarm.
+const TOUCH_SAFE = 0.25;
 const RESPAWN_SECONDS = 1.3;
 const ENDING_SECONDS = 2.4;
 const CLEAR_SECONDS = 2.4;
@@ -63,25 +77,41 @@ const TASTE_SECONDS = 10;
 const DIVE_SECONDS = 10;
 const ZAP_DAMAGE = 40;
 const ZAP_GUARDIAN_DAMAGE = 14;
+// Seconds until a broken shield is back, for each level of it.
+const SHIELD_SECONDS = [10, 7, 4.5];
+const SHIELD_SAFE = 0.35;
+// Armour that grows back every second.
+const NANITES = 1.1;
+// Every level of these makes a shot stronger, a crystal worth more, a bump
+// hurt less, and the shots of others slower.
+const ROUNDS = 0.2;
+const LURE = 0.25;
+const THORNS = 0.35;
+const THORNS_DAMAGE = 14;
+const DRAG = 0.13;
 
-const HURT = { shot: 12, touch: 20, scrape: 8, arm: 24 };
+const HURT = { shot: 16, touch: 20, scrape: 10, arm: 30 };
 const COIN_VALUE = 25;
+// What the shop adds to its prices on every level.
+const DEARER = 0.25;
 // For something found that no longer fits on the ship.
 const FULL_VALUE = 500;
+const COIN_SHARE = 0.5;
 const COIN_SECONDS = 9;
-const MAGNET_REACH = 350;
-const COIN_REACH = 95;
+const MAGNET_REACH = 450;
+const COIN_REACH = 105;
+const COIN_SPEED = 860;
 // Picking up crystals without being hit makes everything worth more.
 const COINS_PER_STEP = 12;
 const MOST_TIMES = 5;
 
 // For a whole wave without letting one get away.
 const WAVE_POINTS = 150;
-const WAVE_FIND = 0.2;
+const WAVE_FIND = 0.12;
 const GUARDIAN_POINTS = 2_000;
 const HALFWAY_POINTS = 1_000;
 const CLEAR_POINTS = 1_500;
-const MOST_SPARKS = 320;
+const MOST_SPARKS = 380;
 const FONT = "'Barlow Condensed', system-ui, sans-serif";
 // The light around what drifts by: weapons are red, things for the ship blue,
 // for its armour green, and the rest is yellow.
@@ -93,12 +123,18 @@ const FAMILIES = {
   patch: 2,
   repair: 2,
   plating: 2,
+  shield: 2,
+  nanites: 2,
+  thorns: 2,
+  rounds: 1,
+  lure: 3,
+  drag: 3,
   taster: 3,
   zap: 3,
   spare: 3,
 };
 // How many pieces of advice there are to buy.
-const ADVICE = 8;
+const ADVICE = 12;
 const FLYERS = ["saucer", "stinger", "ray", "fighter"];
 const COLOURS = {
   yellow: "#ffd400",
@@ -145,9 +181,7 @@ function drawPlate(context, { x, y, width, height, chosen, strong }) {
   context.fillRect(x, y + height - 3, width, 3);
   context.fillStyle = "rgb(220 230 245 / 55%)";
   [x + 6, x + width - 9].forEach((left) =>
-    [y + 6, y + height - 10].forEach((top) =>
-      context.fillRect(left, top, 3, 3)
-    )
+    [y + 6, y + height - 10].forEach((top) => context.fillRect(left, top, 3, 3))
   );
   if (chosen) {
     context.strokeStyle = COLOURS.yellow;
@@ -188,8 +222,8 @@ export default class Breakers {
 
   static size({ portrait }) {
     return portrait
-      ? { width: 1000, height: 1700 }
-      : { width: 1200, height: 1500 };
+      ? { width: 1240, height: 2200 }
+      : { width: 1520, height: 2100 };
   }
 
   constructor({ width, height, random = Math.random, sound = null }) {
@@ -215,6 +249,7 @@ export default class Breakers {
     this.flash = 0;
     this.taste = 0;
     this.mines = [];
+    this.bolts = [];
     this.endingIn = null;
     this.message = null;
     this.sound?.prepareEffects(Object.values(SOUNDS));
@@ -225,11 +260,26 @@ export default class Breakers {
 
   // Everything gets faster and tougher from level to level.
   get pace() {
-    return Math.min(1 + this.level * 0.08, 2);
+    return Math.min(1 + this.level * 0.12, 2.2);
   }
 
   get most() {
     return ARMOUR + (this.fitted.plating ?? 0) * PLATING;
+  }
+
+  get coinValue() {
+    return Math.round(COIN_VALUE * (1 + (this.fitted.lure ?? 0) * LURE));
+  }
+
+  // How much stronger than usual every shot is.
+  get power() {
+    return 1 + (this.fitted.rounds ?? 0) * ROUNDS;
+  }
+
+  // How much more the creatures can take. The ship gets stronger faster and
+  // faster, and so do they.
+  get toughness() {
+    return 1 + this.level * 0.7 + this.level ** 2 * 0.4;
   }
 
   get target() {
@@ -253,11 +303,11 @@ export default class Breakers {
 
   get shelf() {
     const columns = 3;
-    const gap = 6;
-    const tall = this.page.height > 900;
+    const gap = 5;
+    const tall = this.page.height > 1_000;
     const width = (this.page.width - 32 - gap * (columns - 1)) / columns;
-    const height = tall ? 64 : 46;
-    const top = tall ? 300 : 254;
+    const height = tall ? 50 : 40;
+    const top = tall ? 290 : 190;
     return STOCK.map((item, index) => ({
       item,
       x: 16 + (index % columns) * (width + gap),
@@ -271,10 +321,10 @@ export default class Breakers {
   get exits() {
     const [first] = this.shelf;
     const { y, width, height } = this.shelf.at(-1);
-    const row = { y: y + height + 6, height };
+    const row = { y: y + height + 5, height };
     return [
       { ...row, x: first.x, width },
-      { ...row, x: first.x + width + 6, width: width * 2 + 6 },
+      { ...row, x: first.x + width + 5, width: width * 2 + 5 },
     ];
   }
 
@@ -300,6 +350,7 @@ export default class Breakers {
     this.coins = [];
     this.crates = [];
     this.mines = [];
+    this.bolts = [];
     this.levelStart = this.score;
     const place = level % LEVELS;
     preload([
@@ -375,10 +426,7 @@ export default class Breakers {
       this.height * 0.55;
     const pulled = held.has("down") || this.goal?.y > this.height - 72;
     const back =
-      this.ship &&
-      !this.guardian &&
-      pulled &&
-      this.ship.y >= this.height - 74;
+      this.ship && !this.guardian && pulled && this.ship.y >= this.height - 74;
     let speed = back ? -BACKWARDS : SCROLL * Math.min(this.pace, 1.35);
     if (back && this.scroll <= Math.max(this.furthest - MOST_BACK, 0)) {
       speed = 0;
@@ -400,14 +448,16 @@ export default class Breakers {
         }
       }
     });
-    [...this.coins, ...this.crates, ...this.mines].forEach((thing) => (thing.y += moved));
+    [...this.coins, ...this.crates, ...this.mines].forEach(
+      (thing) => (thing.y += moved)
+    );
 
     if (this.scroll >= guardianAt && !this.guardian && this.clearIn === null) {
       const halfway = this.guardiansDone === 0;
       this.guardian = new Guardian({
         level: this.level % LEVELS,
         halfway,
-        toughness: 1.8 + this.level * 0.7,
+        toughness: 1.9 + this.level * 1.5 + this.level ** 2 * 0.4,
         width: this.width,
       });
       this.say(text("warning"), text(`guardians.${this.guardian.index}`));
@@ -427,6 +477,7 @@ export default class Breakers {
         row: this.rows[row],
         rowY: this.rowY(row),
         height: this.height,
+        level: this.level,
       });
       const wave = { left: foes.length };
       foes
@@ -437,7 +488,7 @@ export default class Breakers {
         const { name, ...options } = arrival;
         this.play(name, { ...options, x: foes[0].x });
       }
-      foes.forEach((foe) => (foe.health *= 1 + this.level * 0.5));
+      foes.forEach((foe) => (foe.health *= this.toughness));
       this.foes.push(...foes);
     }
   }
@@ -447,7 +498,7 @@ export default class Breakers {
   spawnShip() {
     this.ship = {
       x: this.width / 2,
-      y: this.height - 180,
+      y: this.height - SHIP_START,
       lean: 0,
       safeFor: SAFE_SECONDS,
     };
@@ -464,7 +515,7 @@ export default class Breakers {
     if (this.guardian || this.clearIn !== null) {
       return;
     }
-    const row = Math.floor((this.furthest + 180) / CELL);
+    const row = Math.floor((this.furthest + SHIP_START) / CELL);
     this.scroll = this.furthest = Math.max(
       restartBefore(row) * CELL,
       this.guardiansDone * HALFWAY * CELL - this.height * 0.55,
@@ -531,6 +582,7 @@ export default class Breakers {
       return;
     }
     stepExtras(this, dt, { x: ship.x - from.x, y: ship.y - from.y });
+    this.stepDefences(dt);
 
     // Guns fire on their own when steering with a finger or the mouse.
     if (!this.isDeep && (held.has("fire") || this.goal || this.autofire)) {
@@ -549,6 +601,20 @@ export default class Breakers {
         })
       );
     }
+  }
+
+  // The shield charges, and the armour heals.
+  stepDefences(dt) {
+    const { ship, fitted } = this;
+    if (fitted.shield && !ship.shielded) {
+      ship.shieldIn = (ship.shieldIn ?? 1) - dt;
+      if (ship.shieldIn <= 0) {
+        ship.shielded = true;
+        this.play("shield_up", { x: ship.x });
+      }
+    }
+    const healed = this.armour + (fitted.nanites ?? 0) * NANITES * dt;
+    this.armour = Math.min(healed, Math.max(this.armour, this.most));
   }
 
   // Blocks push the ship out of the way, and scrape off some armour.
@@ -677,6 +743,11 @@ export default class Breakers {
     this.foes
       .filter((foe) => near(foe, spot, reach + foe.radius))
       .forEach((foe) => this.hitFoe(foe, damage));
+    this.hurtGuardian(spot, reach, damage);
+  }
+
+  // Only if one of its weak spots is that close.
+  hurtGuardian(spot, reach, damage) {
     const { guardian } = this;
     const weak = guardian?.weakSpots.find((other) =>
       near(other, spot, reach + other.radius)
@@ -690,7 +761,14 @@ export default class Breakers {
     if (!this.ship || this.ship.safeFor > 0 || this.isDeep) {
       return;
     }
-    this.armour -= amount * (1 + this.level * 0.12);
+    if (!quiet && this.fitted.shield && this.ship.shielded) {
+      this.ship.shielded = false;
+      this.ship.shieldIn = SHIELD_SECONDS[this.fitted.shield - 1];
+      this.ship.safeFor = SHIELD_SAFE;
+      this.play("shield_hit", { x: this.ship.x });
+      return;
+    }
+    this.armour -= amount * (1 + this.level * 0.16);
     if (!quiet) {
       this.times = 1;
       this.streak = 0;
@@ -722,9 +800,9 @@ export default class Breakers {
 
   // --- the aliens ---
 
-  shootAt(from, speed) {
+  shootAt(from, speed, lean = 0) {
     const { x, y } = this.target;
-    this.shoot(from, Math.atan2(y - from.y, x - from.x), speed);
+    this.shoot(from, Math.atan2(y - from.y, x - from.x) + lean, speed);
   }
 
   shoot({ x, y }, angle, speed) {
@@ -738,6 +816,8 @@ export default class Breakers {
   }
 
   stepFoes(dt) {
+    stepAcid(this, dt);
+    const thorns = this.fitted.thorns ?? 0;
     this.foes.forEach((foe) => {
       stepFoe(foe, dt, this);
       if (
@@ -745,8 +825,12 @@ export default class Breakers {
         !this.isDeep &&
         near(foe, this.ship, foe.radius + SHIP_RADIUS - 3)
       ) {
-        this.damage(HURT.touch);
-        this.hitFoe(foe, ["worm", "turret", "lasher"].includes(foe.kind) ? 1 : 9);
+        this.damage(HURT.touch * (1 - THORNS * thorns));
+        if (this.ship) {
+          this.ship.safeFor = Math.max(this.ship.safeFor, TOUCH_SAFE);
+        }
+        const tough = ["worm", "turret", "lasher"].includes(foe.kind);
+        this.hitFoe(foe, (tough ? 1 : 9) + THORNS_DAMAGE * thorns);
       }
     });
     this.foes = this.foes.filter(
@@ -772,7 +856,7 @@ export default class Breakers {
     this.explode(foe.x, foe.y, foe.radius / 24);
     const big = foe.radius > 22 || foe.kind === "worm";
     this.play(big ? "die_big" : "die_small", { x: foe.x });
-    this.dropCoins(foe, foe.crystals);
+    this.dropCoins(foe, this.shareOf(foe.crystals));
     if (foe.kind === "spore") {
       this.play("hatch", { x: foe.x });
       for (let i = 0; i < 8; i++) {
@@ -796,6 +880,11 @@ export default class Breakers {
 
   earn(points) {
     this.score += points * this.times;
+  }
+
+  // Large waves would make everybody rich, so not every one of them pays.
+  shareOf(crystals) {
+    return Math.floor(crystals * COIN_SHARE + this.random());
   }
 
   dropCoins({ x, y }, count) {
@@ -875,25 +964,32 @@ export default class Breakers {
     const inside = ({ x, y }) =>
       x > -20 && x < this.width + 20 && y > -20 && y < this.height + 20;
 
+    this.bolts = this.bolts.filter((bolt) => (bolt.age += dt) < bolt.life);
+    const burst = [];
     this.shots = this.shots.filter((shot) => {
       shot.age += dt;
+      guideShot(this, shot, dt);
       if (shot.rocket) {
         this.steer(shot, dt);
       }
       shot.x += shot.dx * dt;
       shot.y += shot.dy * dt;
-      const spent = shot.lasts && shot.age > shot.lasts;
-      return !spent && inside(shot) && !this.strike(shot);
+      const spent = shot.caught || (shot.lasts && shot.age > shot.lasts);
+      const flies = inside(shot) || shot.back;
+      const goesOn = !spent && flies && (shot.vortex || !this.strike(shot));
+      if (!goesOn && shot.cluster && flies) {
+        burst.push(...splinters(shot));
+        this.explode(shot.x, shot.y, 0.9, { sound: "cluster_blast" });
+      }
+      return goesOn;
     });
+    this.shots.push(...burst);
+    const drag = 1 - DRAG * (this.fitted.drag ?? 0);
 
     this.enemyShots = this.enemyShots.filter((shot) => {
-      shot.x += shot.dx * dt;
-      shot.y += shot.dy * dt;
-      if (
-        this.ship &&
-        !this.isDeep &&
-        near(shot, this.ship, SHIP_RADIUS + 3)
-      ) {
+      shot.x += shot.dx * dt * drag;
+      shot.y += shot.dy * dt * drag;
+      if (this.ship && !this.isDeep && near(shot, this.ship, SHIP_RADIUS + 3)) {
         this.damage(HURT.shot);
         return false;
       }
@@ -913,7 +1009,7 @@ export default class Breakers {
         away: Math.hypot(spot.x - shot.x, spot.y - shot.y),
       }))
       .sort((a, b) => a.away - b.away);
-    const speed = Math.min(340 + shot.age * 900, 760);
+    const speed = Math.min(420 + shot.age * 1_200, 1_000);
     let angle = Math.atan2(shot.dy, shot.dx);
     if (nearest) {
       const { x, y } = nearest.spot;
@@ -948,6 +1044,9 @@ export default class Breakers {
     if (foe) {
       this.play("hit", { x: shot.x, gap: 0.06 });
       this.hitFoe(foe, shot.damage);
+      if (shot.acid) {
+        corrode(foe, shot.acid);
+      }
       this.burst(shot);
       shot.hits?.add(foe);
       return !shot.hits;
@@ -961,7 +1060,7 @@ export default class Breakers {
         this.play("weak", { x: shot.x, gap: 0.09 });
         this.burst(shot);
         this.earn(10);
-        if (guardian.hit(shot.damage, spot)) {
+        if (guardian.hit(shot.damage + (shot.acid ?? 0), spot)) {
           this.beatGuardian();
         }
         return true;
@@ -978,7 +1077,11 @@ export default class Breakers {
     }
 
     const { row, column, cell } = this.cellAt(shot.x, shot.y);
-    if (!cell) {
+    if (!cell || shot.claw) {
+      return false;
+    }
+    if (shot.bounces > 0 && cell.health === undefined) {
+      bounce(this, shot);
       return false;
     }
     this.play("wall", { x: shot.x, gap: 0.15, volume: 0.6 });
@@ -1000,13 +1103,15 @@ export default class Breakers {
     const { ship } = this;
     const reach = this.isDeep
       ? 0
-      : this.fitted.magnet ? MAGNET_REACH : COIN_REACH;
+      : this.fitted.magnet
+        ? MAGNET_REACH
+        : COIN_REACH;
     this.coins = this.coins.filter((coin) => {
       coin.age += dt;
       if (ship && near(coin, ship, reach)) {
         const away = Math.max(Math.hypot(ship.x - coin.x, ship.y - coin.y), 1);
-        coin.x += ((ship.x - coin.x) / away) * 680 * dt;
-        coin.y += ((ship.y - coin.y) / away) * 680 * dt;
+        coin.x += ((ship.x - coin.x) / away) * COIN_SPEED * dt;
+        coin.y += ((ship.y - coin.y) / away) * COIN_SPEED * dt;
         if (away < 24) {
           this.collect();
           return false;
@@ -1015,7 +1120,7 @@ export default class Breakers {
       return coin.age < COIN_SECONDS && coin.y < this.height + 30;
     });
     this.crates = this.crates.filter((crate) => {
-      crate.y += 34 * dt;
+      crate.y += 45 * dt;
       if (ship && !this.isDeep && near(crate, ship, 48)) {
         this.unpack(crate);
         return false;
@@ -1025,7 +1130,7 @@ export default class Breakers {
   }
 
   collect() {
-    this.crystals += COIN_VALUE;
+    this.crystals += this.coinValue;
     this.earn(5);
     this.streak += 1;
     if (this.streak >= COINS_PER_STEP && this.times < MOST_TIMES) {
@@ -1084,7 +1189,7 @@ export default class Breakers {
       return;
     }
     // Whatever was left lying around is picked up first.
-    this.crystals += this.coins.length * COIN_VALUE;
+    this.crystals += this.coins.length * this.coinValue;
     this.coins = [];
     this.shots = [];
     this.play("shop");
@@ -1101,7 +1206,7 @@ export default class Breakers {
     if (this.ship) {
       Object.assign(this.ship, {
         x: this.width / 2,
-        y: this.height - 180,
+        y: this.height - SHIP_START,
         safeFor: SAFE_SECONDS,
       });
     }
@@ -1147,9 +1252,11 @@ export default class Breakers {
     }
   }
 
-  // Every spare ship costs more than the one before.
+  // Everything costs more further down, and every spare ship more than the one
+  // before.
   priceOf({ key, price }) {
-    return price * (key === "spare" ? this.sparesBought + 1 : 1);
+    const deeper = 1 + this.level * DEARER;
+    return price * deeper * (key === "spare" ? this.sparesBought + 1 : 1);
   }
 
   // Buys or sells what is chosen.
@@ -1253,7 +1360,8 @@ export default class Breakers {
       });
     }
     if (!quiet) {
-      const usual = size < 0.95 ? "boom_small" : size < 1.4 ? "boom" : "boom_big";
+      const usual =
+        size < 0.95 ? "boom_small" : size < 1.4 ? "boom" : "boom_big";
       this.play(sound ?? usual, { x, delay: wait });
     }
   }
@@ -1293,7 +1401,11 @@ export default class Breakers {
     }
     flying.forEach((foe) => drawFoe(context, foe, this.time));
     this.guardian?.draw(context);
-    this.shots.forEach((shot) => drawShot(context, this, shot));
+    this.shots.forEach(
+      (shot) =>
+        drawArsenalShot(context, this, shot) || drawShot(context, this, shot)
+    );
+    drawBolts(context, this);
     if (this.isDeep) {
       // Where it is, seen through whatever it is under.
       const { x, y } = this.ship;
@@ -1357,6 +1469,13 @@ export default class Breakers {
     if (has("tail")) {
       part(0, 0, 40, { turn: Math.PI });
     }
+    if (has("ricochet")) {
+      part(2, -30, 26, { row: 15, size: 0.2 });
+      part(2, 30, 26, { row: 15, size: 0.2 });
+    }
+    if (has("vortex")) {
+      part(0, 0, 34, { row: 16, size: 0.18 });
+    }
     if (has("rockets")) {
       part(4, -50, 16);
       part(4, 50, 16);
@@ -1371,6 +1490,17 @@ export default class Breakers {
     if (has("launcher")) {
       part(6, 0, 14, { row: 13, size: 0.24 });
     }
+    [
+      ["rail", 5, 16, 2],
+      ["acid", 4, -16, 2],
+      ["cluster", 3, 0, 8],
+      ["wave", 1, 0, -30],
+      ["arc", 0, 0, -42],
+    ]
+      .filter(([key]) => has(key))
+      .forEach(([, column, dx, dy]) =>
+        part(column, dx, dy, { row: 15, size: 0.2 })
+      );
     if (has("cannon")) {
       part(1, -25, -14);
       part(1, 25, -14);
@@ -1388,6 +1518,7 @@ export default class Breakers {
     }
     if (!shadow && !this.isDeep) {
       drawExtras(context, this);
+      drawShield(context, this);
     }
     if (ship.hitFor > this.time && !shadow) {
       context.globalCompositeOperation = "lighter";
@@ -1642,8 +1773,8 @@ export default class Breakers {
       const bob = Math.sin(this.time * 2.4) * 3;
       context.drawImage(dot, 24, 62 + bob, wide, tall);
     }
-    const left = height > 900 ? 236 : 210;
-    this.write(context, text("shop"), left, 92, {
+    const left = top > 200 ? 236 : 150;
+    this.write(context, text("shop"), left, 84, {
       size: 40,
       colour: COLOURS.yellow,
     });
@@ -1653,8 +1784,8 @@ export default class Breakers {
       lines.push(text(`about.${item.key}`));
     }
     lines.forEach((line, index) =>
-      this.fit(context, line, left, 130 + index * 32, width - left - 24, {
-        size: 24,
+      this.fit(context, line, left, 122 + index * 30, width - left - 24, {
+        size: 22,
         colour: index ? COLOURS.text : "#7fe8e0",
       })
     );
@@ -1694,7 +1825,8 @@ export default class Breakers {
   // A picture of something from the shop, `size` wide or tall at most.
   drawThing(context, key, x, y, size) {
     const { sheet = "foes", pair, ...picture } = PICTURES[key];
-    const scale = size / (sheet === "ship" ? 230 : key === "plating" ? 200 : 150);
+    const scale =
+      size / (sheet === "ship" ? 230 : key === "plating" ? 200 : 150);
     (pair ? [-0.17, 0.17] : [0]).forEach((beside) =>
       drawFrame(context, sheet, {
         ...picture,
@@ -1722,11 +1854,11 @@ export default class Breakers {
     const wide = Math.min(height, 52);
     this.drawThing(context, picture, x + 8 + wide / 2, middle, wide - 8);
     const left = x + wide + 14;
-    this.fit(context, name, left, middle - 9, width - wide - 22, {
-      size: 21,
+    this.fit(context, name, left, middle - 8, width - wide - 22, {
+      size: 20,
       colour: idle ? "#c4cad6" : COLOURS.text,
     });
-    this.write(context, price, left, middle + 12, { size: 17, colour });
+    this.write(context, price, left, middle + 11, { size: 16, colour });
     // A light for every time it can be fitted.
     for (let step = 0; step < steps; step++) {
       context.fillStyle = step < owned ? "#7dff5a" : "rgb(255 255 255 / 22%)";

@@ -4,7 +4,7 @@ import { drawGlow } from "./glow.js";
 // The large aliens at the middle and the end of every level. They are armoured,
 // apart from an eye that opens now and then, or once other parts are broken.
 // Positions are relative to the middle of the alien.
-const SIZE = 0.86;
+const SIZE = 1;
 // The pixels on the sheets for every unit that the guardians were modelled in.
 const PIXELS = 16;
 
@@ -117,7 +117,7 @@ const KINDS = [
   // The Watcher, halfway through every level.
   {
     health: 42,
-    size: 1,
+    size: 1.12,
     light: "255 110 40",
     core: { x: 0, y: 0, radius: 4.4 },
     body: [
@@ -142,8 +142,8 @@ const FIRES = [
   { x: 2, y: 8 },
   { x: -10, y: -4 },
 ];
-const SEGMENT = 45;
-const ABOVE = -390;
+const SEGMENT = 64;
+const ABOVE = -450;
 const ENTER_SECONDS = 2.4;
 
 export function halfwayKind(level) {
@@ -250,7 +250,7 @@ export default class Guardian {
     this.hitFor -= dt;
     const { charges, closed, open } = this.kind;
     const entering = this.age < ENTER_SECONDS;
-    const homeY = this.halfway ? 325 : 385;
+    const homeY = this.halfway ? 430 : 490;
 
     if (entering) {
       const share = this.age / ENTER_SECONDS;
@@ -266,12 +266,15 @@ export default class Guardian {
         }
       }
       const time = this.age - ENTER_SECONDS;
-      const reach = this.width / 2 - 330;
+      const reach = this.width / 2 - 390;
       this.x = this.width / 2 + Math.sin(time * 0.55 * game.pace) * reach;
       let dive = Math.sin(time * 0.9) * 20;
       if (charges && !this.open) {
         const share = 1 - this.phaseFor / closed;
-        dive += Math.sin(Math.min(share * 1.15, 1) * Math.PI) ** 2 * 0.42 * game.height;
+        dive +=
+          Math.sin(Math.min(share * 1.15, 1) * Math.PI) ** 2 *
+          0.47 *
+          game.height;
       }
       this.y = homeY + dive;
       this.turn = Math.sin(time * 0.8) * (charges ? 0.05 : 0.1);
@@ -314,26 +317,26 @@ export default class Guardian {
       aimed: () => {
         game.shootAt({ ...from, x: from.x - 50 }, 230);
         game.shootAt({ ...from, x: from.x + 50 }, 230);
-        return 0.95;
+        return 0.65;
       },
       fan: () => {
         const angle = Math.atan2(
           game.target.y - from.y,
           game.target.x - from.x
         );
-        [-0.5, -0.25, 0, 0.25, 0.5].forEach((offset) =>
+        [-0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6].forEach((offset) =>
           game.shoot(from, angle + offset, 200)
         );
-        return 1.35;
+        return 1.05;
       },
       ring: () => {
-        for (let i = 0; i < 14; i++) {
-          game.shoot(from, (i / 14) * Math.PI * 2 + this.shot * 0.2, 150);
+        for (let i = 0; i < 20; i++) {
+          game.shoot(from, (i / 20) * Math.PI * 2 + this.shot * 0.2, 150);
         }
-        return 1.7;
+        return 1.3;
       },
       spiral: () => {
-        [0, Math.PI].forEach((side) =>
+        [0, 2.1, 4.2].forEach((side) =>
           game.shoot(from, this.shot * 0.42 + side, 170)
         );
         return 0.16;
@@ -343,11 +346,11 @@ export default class Guardian {
           .filter(({ health }) => health > 0)
           .forEach((sac) => game.shoot(this.place(sac), Math.PI / 2, 240));
         if (this.open) {
-          [-0.4, 0, 0.4].forEach((offset) =>
+          [-0.6, -0.3, 0, 0.3, 0.6].forEach((offset) =>
             game.shoot(from, Math.PI / 2 + offset, 220)
           );
         }
-        return 0.7;
+        return 0.5;
       },
     }[shots[turn]]();
     this.shootIn = rate / game.pace;

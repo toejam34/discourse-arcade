@@ -19,7 +19,7 @@ play sound.
 
 The fourth is **Breakers**, a scrolling shooter in the tradition of the great
 Amiga ones: take a lone gunship down through five levels of an alien hive. Kills
-leave crystals, which buy lasers, drones, mines and two dozen other things at
+leave crystals, which buy lasers, drones, acid, lightning and some forty other things at
 Ooma's outpost, twice in every level. Most of them also drift by during play.
 Every half of a level ends with a large guardian that can only be hurt in its
 weak spots. The ground also rolls back, if you fly to the bottom and keep going.

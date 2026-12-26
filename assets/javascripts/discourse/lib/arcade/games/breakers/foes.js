@@ -62,11 +62,13 @@ const KINDS = {
   },
   carrier: { health: 5, radius: 28, points: 150, crystals: 0, frames: 4 },
 };
-const QUICK = 1.55;
-const SEGMENTS = 9;
-const SEGMENT_GAP = 0.17;
+const QUICK = 1.75;
+const SEGMENTS = 13;
+const SEGMENT_GAP = 0.12;
 const LASHER_LINKS = 7;
-const SPORE_WAKES = 125;
+const SPORE_WAKES = 150;
+// One in so many of the smaller ones shoots, too. Further down, more do.
+const GUNS = [5, 2, 1];
 
 function make(kind, x, y, more = {}) {
   return {
@@ -83,35 +85,81 @@ function make(kind, x, y, more = {}) {
 }
 
 // Which creatures arrive in a wave. Those on the ground need a place on it.
-export function spawn(kind, { width, height, random, row, rowY }) {
+export function spawn(kind, { width, height, random, row, rowY, level }) {
   const between = (low, high) => low + random() * (high - low);
   const side = random() < 0.5 ? -1 : 1;
   const middle = between(width * 0.35, width * 0.65);
+  const every = GUNS[Math.min(level, 2)];
+  const armed = (i) => ({
+    armed: i % every === 0,
+    wait: between(0.5, 1.6),
+  });
+  // Across the screen, from one side.
+  const across = (from, length) => {
+    const x = from > 0 ? -40 : width + 40;
+    const y = between(0.1, 0.35) * height;
+    return Array.from({ length }, (_, i) =>
+      make("saucer", x - from * i * 70, y - i * 16, {
+        dx: from * 170,
+        dy: 60,
+        ...armed(i),
+      })
+    );
+  };
+  const worm = (centre, way) => {
+    const head = make("worm", centre, -40, {
+      middle: centre,
+      side: way,
+      path: [],
+    });
+    const segments = Array.from({ length: SEGMENTS }, (_, i) =>
+      make("segment", centre, -60, { head, behind: (i + 1) * SEGMENT_GAP })
+    );
+    return [...segments.reverse(), head];
+  };
+  const stingers = (length) =>
+    Array.from({ length }, (_, i) =>
+      make(
+        "stinger",
+        middle + (i - (length - 1) / 2) * 140,
+        -50 - (i % 2) * 70,
+        armed(i)
+      )
+    );
+  const fighters = (length) =>
+    Array.from({ length }, (_, i) => {
+      const at = i - (length - 1) / 2;
+      return make("fighter", width / 2 + at * 180, -50 - Math.abs(at) * 65, {
+        wait: 0.7 + i * 0.3,
+        side: i % 2 ? 1 : -1,
+      });
+    });
   switch (kind) {
     case "saucers":
-      return Array.from({ length: 7 }, (_, i) =>
-        make("saucer", middle, -40 - i * 55, { dx: side * 90 })
-      );
-    // Across the screen, from one side.
-    case "flank": {
-      const from = side > 0 ? -40 : width + 40;
-      const y = between(0.15, 0.4) * height;
-      return Array.from({ length: 7 }, (_, i) =>
-        make("saucer", from - side * i * 60, y - i * 14, {
-          dx: side * 190,
-          dy: 60,
+      return Array.from({ length: 10 }, (_, i) =>
+        make("saucer", middle, -40 - i * 62, {
+          dx: side * 95,
+          ...armed(i),
         })
       );
-    }
+    case "flank":
+      return across(side, 9);
+    case "pincer":
+      return [...across(-1, 7), ...across(1, 7)];
     // From behind.
     case "swarm":
-      return Array.from({ length: 6 }, (_, i) =>
-        make("ray", side > 0 ? width * 0.2 : width * 0.8, height + 40 + i * 55, {
-          middle: side > 0 ? width * 0.22 : width * 0.78,
-          phase: i * 0.45,
-          side,
-          up: true,
-        })
+      return Array.from({ length: 8 }, (_, i) =>
+        make(
+          "ray",
+          side > 0 ? width * 0.2 : width * 0.8,
+          height + 40 + i * 55,
+          {
+            middle: side > 0 ? width * 0.22 : width * 0.78,
+            phase: i * 0.45,
+            side,
+            up: true,
+          }
+        )
       );
     // An arm that grows out of a wall.
     case "lashers":
@@ -124,45 +172,47 @@ export function spawn(kind, { width, height, random, row, rowY }) {
             edge += out;
           }
           const root = { x: (edge + 0.5) * CELL, y: rowY + CELL / 2 };
-          return make("lasher", root.x, root.y, { root, out, phase: random() * 6 });
+          return make("lasher", root.x, root.y, {
+            root,
+            out,
+            phase: random() * 6,
+          });
         })
         .filter(({ root, out }) => (width / 2 - root.x) * out > 60);
     case "rays":
-      return Array.from({ length: 7 }, (_, i) =>
-        make("ray", middle, -40 - i * 50, { middle, phase: i * 0.5, side })
-      );
-    case "stingers":
-      return Array.from({ length: 4 }, (_, i) =>
-        make("stinger", middle + (i - 1.5) * 130, -50 - (i % 2) * 60)
-      );
-    case "fighters":
-      return Array.from({ length: 5 }, (_, i) =>
-        make("fighter", width / 2 + (i - 2) * 170, -50 - Math.abs(i - 2) * 60, {
-          wait: 0.8 + i * 0.4,
-          side: i % 2 ? 1 : -1,
+      return Array.from({ length: 10 }, (_, i) =>
+        make("ray", middle, -40 - i * 58, {
+          middle,
+          phase: i * 0.5,
+          side,
+          ...armed(level < 1 ? 1 : i),
         })
       );
-    case "worm": {
-      const head = make("worm", middle, -40, { middle, side, path: [] });
-      const segments = Array.from({ length: SEGMENTS }, (_, i) =>
-        make("segment", middle, -60, { head, behind: (i + 1) * SEGMENT_GAP })
-      );
-      return [...segments.reverse(), head];
-    }
+    case "stingers":
+      return stingers(6);
+    case "fighters":
+      return fighters(7);
+    // The large ones and the fast ones together.
+    case "escort":
+      return [...fighters(4), ...stingers(4)];
+    case "worm":
+      return worm(middle, side);
+    case "worms":
+      return [...worm(width * 0.28, 1), ...worm(width * 0.72, -1)];
     case "carrier":
       return [make("carrier", middle, -60, { middle, cargo: true })];
     case "spores":
-      return Array.from({ length: 5 }, (_, i) =>
-        make("spore", width * (0.2 + i * 0.15), rowY - (i % 2) * 90)
+      return Array.from({ length: 8 }, (_, i) =>
+        make("spore", width * (0.1 + i * 0.115), rowY - (i % 3) * 90)
       ).filter(({ x }) => !row[Math.floor(x / CELL)]);
     default:
       return row
         .map((cell, column) => ({ cell, column }))
         .filter(({ cell }) => cell && cell.health === undefined)
-        .filter((_, index, all) => index === 0 || index === all.length - 1)
+        .filter((_, index, all) => index % 3 === 0 || index === all.length - 1)
         .map(({ column }) =>
           make("turret", (column + 0.5) * CELL, rowY + CELL / 2, {
-            wait: between(0.5, 1.5),
+            wait: between(0.3, 1.1),
           })
         );
   }
@@ -179,6 +229,12 @@ export function stepFoe(foe, dt, game) {
   const toX = target.x - foe.x;
   const toY = target.y - foe.y;
   const away = Math.max(Math.hypot(toX, toY), 1);
+
+  // Those that carry a gun, once they are well in view.
+  if (foe.armed && foe.wait <= 0 && foe.y > 40 && foe.y < game.height * 0.6) {
+    foe.wait = 2.6 / game.pace;
+    game.shootAt(foe, 190);
+  }
 
   switch (foe.kind) {
     case "saucer":
@@ -197,7 +253,7 @@ export function stepFoe(foe, dt, game) {
       }
       foe.x =
         foe.middle +
-        Math.sin(foe.age * 2.2 * game.pace + foe.phase) * 230 * foe.side;
+        Math.sin(foe.age * 2.2 * game.pace + foe.phase) * 290 * foe.side;
       break;
     case "stinger":
       foe.x += (toX / away) * 85 * pace * dt;
@@ -206,16 +262,20 @@ export function stepFoe(foe, dt, game) {
       break;
     case "fighter":
       foe.y += (foe.age < 1.4 ? 150 : 45) * pace * dt;
-      foe.x += Math.sin(foe.age * 1.9) * 185 * foe.side * dt;
+      foe.x += Math.sin(foe.age * 1.9) * 260 * foe.side * dt;
       if (foe.wait <= 0 && foe.y > 20 && foe.y < game.height * 0.7) {
-        foe.wait = 1.9 / game.pace;
+        foe.wait = 1.4 / game.pace;
         game.shootAt(foe, 210);
+        // Deeper in the hive they spread their shots.
+        for (let i = 1; i <= Math.min(game.level - 1, 2); i++) {
+          [-0.16, 0.16].forEach((lean) => game.shootAt(foe, 210, lean * i));
+        }
       }
       break;
     case "worm": {
       foe.y += 78 * pace * dt;
       const before = foe.x;
-      foe.x = foe.middle + Math.sin(foe.age * 1.6 * game.pace) * 270 * foe.side;
+      foe.x = foe.middle + Math.sin(foe.age * 1.6 * game.pace) * 330 * foe.side;
       foe.turn = Math.atan2(before - foe.x, 78 * pace * dt) * 0.8;
       foe.path.push({ x: foe.x, y: foe.y, age: foe.age, turn: foe.turn });
       break;
@@ -237,20 +297,22 @@ export function stepFoe(foe, dt, game) {
     case "turret":
       foe.turn = Math.atan2(-toX, toY);
       if (foe.wait <= 0 && foe.y > 0 && foe.y < game.height - 120) {
-        foe.wait = 2.3 / game.pace;
+        foe.wait = 1.6 / game.pace;
         game.shootAt(foe, 190);
       }
       break;
     case "lasher": {
       // It feels around, and strikes at whatever comes close.
       const { root, out } = foe;
-      const near = Math.hypot(target.x - root.x, target.y - root.y) < 330;
-      const beat = Math.sin(foe.age * (near ? 2.6 : 1.3) * game.pace + foe.phase);
+      const near = Math.hypot(target.x - root.x, target.y - root.y) < 420;
+      const beat = Math.sin(
+        foe.age * (near ? 2.6 : 1.3) * game.pace + foe.phase
+      );
       if (near && beat > 0.8 && !foe.struck) {
         game.play("lash", { x: foe.x });
       }
       foe.struck = beat > 0.8;
-      const long = 130 + (near ? 110 : 40) * beat;
+      const long = 150 + (near ? 150 : 50) * beat;
       const rest = out > 0 ? 0 : Math.PI;
       const wanted = Math.atan2(target.y - root.y, (target.x - root.x) * out);
       const lean = Math.max(-0.9, Math.min(0.9, near ? wanted : beat * 0.5));
@@ -270,7 +332,7 @@ export function stepFoe(foe, dt, game) {
       break;
     case "carrier":
       foe.y += 62 * pace * dt;
-      foe.x = foe.middle + Math.sin(foe.age * 0.9) * 130;
+      foe.x = foe.middle + Math.sin(foe.age * 0.9) * 200;
       break;
   }
 }
@@ -324,6 +386,9 @@ export function drawFoe(context, foe, time, shadow = 0) {
   if (LAMPS[kind]) {
     const alpha = 0.3 + 0.15 * Math.sin(time * 7 + x * 0.05);
     drawGlow(context, { x, y, radius: 36, colour: LAMPS[kind], alpha });
+  }
+  if (foe.acid) {
+    drawGlow(context, { x, y, radius: 48, colour: "150 255 30", alpha: 0.8 });
   }
   if (hitFor > 0) {
     context.globalCompositeOperation = "lighter";

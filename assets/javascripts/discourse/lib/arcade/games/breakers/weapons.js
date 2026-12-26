@@ -1,3 +1,4 @@
+import { ARSENAL_GAPS, drawPods, fireArsenal } from "./arsenal.js";
 import { drawFrame } from "./art.js";
 import { drawGlow } from "./glow.js";
 
@@ -5,7 +6,7 @@ import { drawGlow } from "./glow.js";
 // can be fitted a few times. It has a level for each time, from 1.
 const FIRE_GAP = 0.19;
 const RAPID = 0.76;
-const SHOT_SPEED = 1_250;
+const SHOT_SPEED = 1_700;
 const GAPS = {
   cannon: 0.36,
   laser: 0.24,
@@ -13,9 +14,10 @@ const GAPS = {
   launcher: 0.7,
   rockets: 0.95,
   mines: 0.45,
+  ...ARSENAL_GAPS,
 };
 const MINE_SECONDS = 1.5;
-const MINE_REACH = 95;
+const MINE_REACH = 120;
 const SAW_REACH = 92;
 const SAW_DAMAGE = 9;
 const BALL_DAMAGE = 12;
@@ -37,6 +39,13 @@ const TASTED = [
   "flamer",
   "rockets",
   "launcher",
+  "wave",
+  "ricochet",
+  "acid",
+  "arc",
+  "claw",
+  "cluster",
+  "rail",
 ];
 
 export function levelOf(game, key) {
@@ -81,7 +90,7 @@ function isDue(ship, key, gap, dt) {
 }
 
 export function fire(game, dt) {
-  const { ship } = game;
+  const { ship, power } = game;
   const has = (key) => levelOf(game, key);
   const due = (key) => has(key) && isDue(ship, key, GAPS[key], dt);
   const shot = (x, y, angle, more = {}) => {
@@ -91,20 +100,20 @@ export function fire(game, dt) {
       y: ship.y + y,
       dx: Math.sin(angle) * speed,
       dy: -Math.cos(angle) * speed,
-      damage: 1,
       age: 0,
       size: 1,
       ...more,
+      damage: (more.damage ?? 1) * power,
     });
   };
 
   if (isDue(ship, "guns", FIRE_GAP * RAPID ** has("rapid"), dt)) {
     const nose = has("nose");
-    const power = { damage: 1 + nose * 0.5, size: 1 + nose * 0.5 };
+    const kind = { damage: 1 + nose * 0.5, size: 1 + nose * 0.5 };
     const streams = 1 + has("double");
     for (let i = 0; i < streams; i++) {
       const x = (i - (streams - 1) / 2) * (18 + nose * 5);
-      shot(x, -58 + Math.abs(x) * 0.5, 0, power);
+      shot(x, -58 + Math.abs(x) * 0.5, 0, kind);
     }
     for (let i = 1; i <= has("fan"); i++) {
       [-1, 1].forEach((side) => shot(side * 14, -40, side * 0.24 * i));
@@ -145,7 +154,7 @@ export function fire(game, dt) {
     [0, -34, 34].slice(0, has("laser")).forEach((x) =>
       shot(x, -90, 0, {
         damage: 1.1,
-        speed: 2_100,
+        speed: 2_600,
         laser: true,
         hits: new Set(),
       })
@@ -155,7 +164,7 @@ export function fire(game, dt) {
   if (due("flamer")) {
     game.play("flame", { x: ship.x, gap: 0.16 });
     const wild = (game.random() - 0.5) * 0.36;
-    const speed = 560 + has("flamer") * 130;
+    const speed = 760 + has("flamer") * 130;
     shot(0, -54, wild, {
       damage: 0.45 + has("flamer") * 0.2,
       speed,
@@ -169,7 +178,7 @@ export function fire(game, dt) {
     game.play("missile", { x: ship.x, volume: 0.85 });
     for (let i = 0; i < count; i++) {
       const x = (i - (count - 1) / 2) * 44;
-      shot(x, -10, 0, { damage: 5, speed: 900, missile: true });
+      shot(x, -10, 0, { damage: 5, speed: 1_250, missile: true });
     }
   }
   if (due("rockets")) {
@@ -180,6 +189,7 @@ export function fire(game, dt) {
     });
     game.play("rocket", { x: ship.x });
   }
+  fireArsenal(game, { due, has, shot, power });
   if (due("mines")) {
     game.play("mine_drop", { x: ship.x });
     game.mines.push({ x: ship.x, y: ship.y + 66, age: 0 });
@@ -304,20 +314,46 @@ export function drawMine(context, { x, y, age }, time) {
 
 // Drones, blades and the ball, which fly along with the ship.
 export function drawExtras(context, game) {
+  drawPods(context, game);
   const { ship, time, fitted } = game;
   dronesOf(game).forEach(({ x, y }) => {
-    drawGlow(context, { x, y: y + 30, radius: 16, long: 1.6, colour: "60 160 255" });
+    drawGlow(context, {
+      x,
+      y: y + 30,
+      radius: 16,
+      long: 1.6,
+      colour: "60 160 255",
+    });
     drawFrame(context, "foes", { row: 13, column: 4, x, y, size: 0.34 });
   });
   sawsOf(game).forEach((saw) => {
-    drawFrame(context, "foes", { row: 12, column: 3, ...saw, turn: time * 16, size: 0.34 });
+    drawFrame(context, "foes", {
+      row: 12,
+      column: 3,
+      ...saw,
+      turn: time * 16,
+      size: 0.34,
+    });
     drawGlow(context, { ...saw, radius: 44, colour: "80 190 255" });
   });
   if (fitted.ball && ship.ball) {
     const x = ship.x + ship.ball.x;
     const y = ship.y + ship.ball.y;
     const size = 0.3 + fitted.ball * 0.08;
-    drawFrame(context, "foes", { row: 13, column: 3, x, y, turn: Math.floor(time * 20) * 2.4, size });
-    drawGlow(context, { x, y, radius: 62, colour: "110 170 255", alpha: 0.75 + 0.25 * Math.sin(time * 31) });
+    drawFrame(context, "foes", {
+      row: 13,
+      column: 3,
+      x,
+      y,
+      turn: Math.floor(time * 20) * 2.4,
+      size,
+    });
+    drawGlow(context, {
+      x,
+      y,
+      radius: 62,
+      colour: "110 170 255",
+      alpha: 0.75 + 0.25 * Math.sin(time * 31),
+    });
   }
 }
