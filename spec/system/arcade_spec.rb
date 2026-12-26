@@ -224,6 +224,42 @@ describe "Arcade" do
     # The outer and the inner screen of a folding phone, both ways up.
     let(:screens) { [[382, 580], [669, 825], [951, 543], [678, 340], [390, 660]] }
 
+    let(:shape) { <<~JS }
+        (() => {
+          const canvas = document.querySelector(".arcade-player canvas");
+          const { width, height } = canvas.getBoundingClientRect();
+          return {
+            style: document.querySelector(".arcade-player").getAttribute("style"),
+            width,
+            height,
+            scale: Math.round(visualViewport.scale * 100) / 100,
+          };
+        })()
+      JS
+
+    %w[rocks defence epochs breakers].each do |game|
+      it "shows just as much of #{game} in full screen as before" do
+        sign_in(user)
+        [*screens, [820, 1100]].each do |width, height|
+          resize_window(width:, height:) do
+            visit("/arcade/#{game}")
+            expect(page).to have_css(".arcade-player__play")
+            page.execute_script("Element.prototype.requestFullscreen = undefined")
+            before = page.evaluate_script(shape)
+            find(".arcade-player__full-screen").click
+            expect(page).to have_css(".arcade-player.--full-screen")
+
+            try_until_success do
+              after = page.evaluate_script(shape)
+              expect(after["style"]).to eq(before["style"])
+              expect(after["width"]).to be >= before["width"]
+              expect(after["height"]).to be >= before["height"]
+            end
+          end
+        end
+      end
+    end
+
     %w[rocks defence epochs breakers].each do |game|
       it "fills the screen with #{game}, also when the phone unfolds or turns" do
         sign_in(user)

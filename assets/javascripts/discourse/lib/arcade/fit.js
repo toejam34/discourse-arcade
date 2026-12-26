@@ -12,17 +12,37 @@ export function isPortrait() {
 // field in full screen. The same condition is in arcade.scss.
 const ON_ITS_SIDE = "(orientation: landscape) and (max-height: 560px)";
 
-// The size of the game that suits the window. A game that has the whole screen
-// gets the one that fills the most of it.
-export function sizeFor(game, room = null) {
+// The size of the game that suits the window. It is the same in full screen, so
+// that going there never shows less of the game. Only a phone that is unfolded in
+// full screen keeps the tall size it had, given as `current`.
+export function sizeFor(game, current = null) {
   const tall = game.size({ portrait: true });
-  const wide = game.size({ portrait: false });
-  if (!room) {
-    return isPortrait() ? tall : wide;
-  }
-  const covers = ({ width, height }) =>
-    width * height * Math.min(room.width / width, room.height / height) ** 2;
-  return covers(tall) > covers(wide) ? tall : wide;
+  const upright = window.innerHeight > window.innerWidth;
+  return isPortrait() || (upright && current?.width === tall.width)
+    ? tall
+    : game.size({ portrait: false });
+}
+
+// A page that was zoomed in with two fingers stays that way, and nothing can zoom
+// it out again. So in full screen the player goes where the visible part of the
+// page is, and is made smaller by as much as the page is larger.
+export function undoZoom(fullScreen) {
+  const { style } = document.documentElement;
+  const visible = window.visualViewport;
+  const scale = visible?.scale ?? 1;
+  const zoomed = fullScreen && scale > 1.01;
+  const place = zoomed && {
+    left: `${visible.offsetLeft}px`,
+    top: `${visible.offsetTop}px`,
+    "width-seen": `${visible.width * scale}px`,
+    "height-seen": `${visible.height * scale}px`,
+    scale: 1 / scale,
+  };
+  ["left", "top", "width-seen", "height-seen", "scale"].forEach((name) =>
+    zoomed
+      ? style.setProperty(`--arcade-${name}`, place[name])
+      : style.removeProperty(`--arcade-${name}`)
+  );
 }
 
 // What is left for the field in full screen.

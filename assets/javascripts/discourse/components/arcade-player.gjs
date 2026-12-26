@@ -17,6 +17,7 @@ import {
   roomFor,
   scrollToPlayer,
   sizeFor,
+  undoZoom,
 } from "../lib/arcade/fit.js";
 import { formatScore } from "../lib/arcade/format.js";
 import { gameControls, stageName } from "../lib/arcade/registry.js";
@@ -68,6 +69,7 @@ export default class ArcadePlayer extends Component {
     this.player = player;
     const stage = player.querySelector(".arcade-player__stage");
     const fit = () => {
+      undoZoom(!!this.fullScreen);
       const height = this.fullScreen
         ? fullScreenRoom(player, stage).height
         : roomFor(player, stage);
@@ -86,12 +88,12 @@ export default class ArcadePlayer extends Component {
       // unfolds goes through sizes that don't last.
       clearTimeout(settling);
       settling = setTimeout(() => {
-        this.chooseSize(stage);
+        this.chooseSize();
         settle();
       }, SETTLE_AFTER);
     };
     this.refit = () => {
-      this.chooseSize(stage);
+      this.chooseSize();
       settle();
     };
 
@@ -104,6 +106,7 @@ export default class ArcadePlayer extends Component {
     window.addEventListener("keydown", this.leaveOnEscape, { capture: true });
     document.addEventListener("fullscreenchange", this.fullScreenChanged);
     window.visualViewport?.addEventListener("resize", fit);
+    window.visualViewport?.addEventListener("scroll", fit);
     fit();
 
     return () => {
@@ -115,7 +118,9 @@ export default class ArcadePlayer extends Component {
       });
       document.removeEventListener("fullscreenchange", this.fullScreenChanged);
       document.documentElement.classList.remove("arcade-full-screen");
+      undoZoom(false);
       window.visualViewport?.removeEventListener("resize", fit);
+      window.visualViewport?.removeEventListener("scroll", fit);
     };
   });
 
@@ -182,11 +187,8 @@ export default class ArcadePlayer extends Component {
   }
 
   // Tall or wide. In the middle of a game only some games can change that.
-  chooseSize(stage) {
-    const size = sizeFor(
-      this.args.game,
-      this.fullScreen && fullScreenRoom(this.player, stage)
-    );
+  chooseSize() {
+    const size = sizeFor(this.args.game, this.fullScreen && this.size);
     if (size.width === this.size.width) {
       return;
     }

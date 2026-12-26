@@ -51,19 +51,19 @@
     font-size: 3em;
 
     &.--rocks {
-      background-image: url("/plugins/discourse-arcade/images/rocks.webp?v=0.17.0");
+      background-image: url("/plugins/discourse-arcade/images/rocks.webp?v=0.17.1");
     }
 
     &.--defence {
-      background-image: url("/plugins/discourse-arcade/images/defence.webp?v=0.17.0");
+      background-image: url("/plugins/discourse-arcade/images/defence.webp?v=0.17.1");
     }
 
     &.--epochs {
-      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.17.0");
+      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.17.1");
     }
 
     &.--breakers {
-      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.17.0");
+      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.17.1");
     }
 
     &.--breakers,
@@ -127,6 +127,9 @@
 }
 
 .arcade-player {
+  // Two quick taps on a button must not zoom in on it.
+  touch-action: manipulation;
+
   &__stage {
     position: relative;
 
@@ -306,15 +309,18 @@
 // Fills the screen, or the window where the browser has no full screen.
 .arcade-player.--full-screen {
   position: fixed;
-  inset: 0 auto auto 0;
+  // A page that is zoomed in is undone here, see undoZoom in lib/arcade/fit.js.
+  inset: var(--arcade-top, 0) auto auto var(--arcade-left, 0);
+  transform: scale(var(--arcade-scale, 1));
+  transform-origin: 0 0;
   z-index: z("fullscreen");
   display: flex;
   flex-direction: column;
   gap: 0.4em;
   box-sizing: border-box;
-  width: 100%;
+  width: var(--arcade-width-seen, 100%);
   max-width: none;
-  height: 100dvh;
+  height: var(--arcade-height-seen, 100dvh);
   max-height: none;
   margin: 0;
   padding: max(0.4em, env(safe-area-inset-top))
