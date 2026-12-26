@@ -135,6 +135,11 @@ The sound effects are in `public/audio/rocks`, `defence`, `epochs-sounds` and
 lists its own in a `SoundSet`, with the number of recordings of each, so that
 something heard over and over varies. `play(sound, name, options)` plays one.
 
+Every game has a full screen button. iPhones have no full screen for web pages, so
+there the game fills the browser window instead. A game that can change
+its shape while it is played has a `resize({ width, height })` method. Others are
+only scaled when a phone is turned or unfolded.
+
 Browsers keep pictures and sounds for a year. So when you raise the version in
 `plugin.rb`, raise it in `lib/arcade/asset.js` and `arcade.scss` too. A test
 checks that they are the same.

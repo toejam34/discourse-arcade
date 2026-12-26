@@ -105,4 +105,14 @@ module("Discourse Arcade | Unit | rocks", function () {
     assert.true(game.ship.x < 20);
     assert.true(game.ship.y > 620);
   });
+
+  test("everything stays in a field of another shape", function (assert) {
+    const game = newGame();
+    const rock = rockAt(game, "large", 900, 600);
+    game.resize({ width: 640, height: 780 });
+
+    assert.true(rock.x < 640);
+    assert.strictEqual(game.ship.x, 320);
+    assert.strictEqual(game.ship.y, 390);
+  });
 });

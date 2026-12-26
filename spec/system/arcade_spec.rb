@@ -202,4 +202,86 @@ describe "Arcade" do
       end
     end
   end
+
+  it "has real full screen where the browser allows it" do
+    sign_in(user)
+    visit("/arcade/rocks")
+    find(".arcade-player__play").click
+    find(".arcade-player__full-screen").click
+    expect(page).to have_css(".arcade-player.--full-screen:fullscreen")
+    expect(page).to have_css(
+      ".arcade-player__note",
+      text: I18n.t("js.arcade.leave_full_screen_keys"),
+    )
+
+    # Like leaving with Escape or a gesture.
+    page.execute_script("document.exitFullscreen()")
+    expect(page).to have_css(".arcade-player[data-phase='paused']")
+    expect(page).to have_no_css(".arcade-player.--full-screen")
+  end
+
+  context "when on a phone", mobile: true do
+    # The outer and the inner screen of a folding phone, both ways up.
+    let(:screens) { [[382, 580], [669, 825], [951, 543], [678, 340], [390, 660]] }
+
+    %w[rocks defence epochs breakers].each do |game|
+      it "fills the screen with #{game}, also when the phone unfolds or turns" do
+        sign_in(user)
+        visit("/arcade/#{game}")
+        # Phones without full screen for web pages, like all iPhones.
+        page.execute_script("Element.prototype.requestFullscreen = undefined")
+        find(".arcade-player__fill").click
+        expect(page).to have_css(
+          ".arcade-player__note",
+          text: I18n.t("js.arcade.leave_full_screen_touch"),
+        )
+        find(".arcade-player__play").click
+        expect(page).to have_css(".arcade-player[data-phase='playing']")
+
+        screens.each do |width, height|
+          resize_window(width:, height:) do
+            try_until_success do
+              box = page.evaluate_script(<<~JS)
+                (() => {
+                  const box = (name) =>
+                    document.querySelector(name).getBoundingClientRect();
+                  const player = box(".arcade-player");
+                  const stage = box(".arcade-player__stage");
+                  const others = [
+                    ...document.querySelectorAll(
+                      ".arcade-player__bar .btn, .arcade-player__touch-button"
+                    ),
+                  ].map((button) => button.getBoundingClientRect());
+                  const inside = ({ left, right, top, bottom }) =>
+                    left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
+                  return {
+                    player: [player.left, player.top, player.width, player.height],
+                    inside: [stage, ...others].every(inside),
+                    apart: others.every(
+                      (other) =>
+                        other.right <= stage.left ||
+                        other.left >= stage.right ||
+                        other.bottom <= stage.top ||
+                        other.top >= stage.bottom
+                    ),
+                    fills: Math.max(
+                      stage.width / innerWidth,
+                      stage.height / innerHeight
+                    ),
+                  };
+                })()
+              JS
+              expect(box["player"]).to eq([0, 0, width, height])
+              expect(box["inside"]).to eq(true)
+              expect(box["apart"]).to eq(true)
+              expect(box["fills"]).to be > 0.7
+            end
+          end
+        end
+
+        find(".arcade-player__full-screen").click
+        expect(page).to have_no_css(".arcade-player.--full-screen")
+      end
+    end
+  end
 end

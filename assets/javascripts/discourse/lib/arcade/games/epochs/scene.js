@@ -101,14 +101,10 @@ export default class Scene {
   // play: how to make a sound at a place in the scene.
   constructor({ left, top, bottom, colours, play = () => {} }) {
     this.play = play;
-    this.left = left;
-    this.top = top;
-    this.bottom = bottom;
     this.colours = colours;
     this.time = null;
     this.sector = null;
-    this.floor = Math.min(bottom - 22, 494);
-    this.lanes = Math.floor((this.floor - FIELD.top) / 21);
+    this.fit({ left, top, bottom });
     // Lands whose tower was attacked. A new tower is low but not damaged.
     this.scorched = new WeakSet();
     preload(["machines", "machines-tint", "pit"]);
@@ -128,6 +124,17 @@ export default class Scene {
   get site() {
     const next = this.besieged ? null : this.world.nextBuilding(this.sector);
     return SITES[next] ?? TOWER;
+  }
+
+  fit({ left, top, bottom }) {
+    this.left = left;
+    this.top = top;
+    this.bottom = bottom;
+    this.floor = Math.min(bottom - 22, 494);
+    this.lanes = Math.floor((this.floor - FIELD.top) / 21);
+    if (this.sector) {
+      this.arrange();
+    }
   }
 
   // --- keeping up with the rules ---

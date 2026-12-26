@@ -488,6 +488,12 @@ export default class Epochs {
         );
   }
 
+  get sceneView() {
+    return this.portrait
+      ? { left: 32, top: 108, bottom: 468 }
+      : { left: 0, top: 0, bottom: 560 };
+  }
+
   tabAt(index) {
     const { x, y, width, height } = this.tabs;
     const wide = (width - 8) / 3;
@@ -544,6 +550,28 @@ export default class Epochs {
     }
   }
 
+  // Moves the panel beside or below the view, with the game as it is.
+  resize({ width, height }) {
+    const before = this.map;
+    this.width = width;
+    this.height = height;
+    this.portrait = height > width;
+    this.layOut();
+
+    const { map } = this;
+    const to = ({ x, y }) => ({
+      x: map.x + ((x - before.x) / before.width) * map.width,
+      y: map.y + ((y - before.y) / before.height) * map.height,
+    });
+    this.charts.forEach(({ world, scene }) => {
+      world.sectors.forEach((sector) => {
+        sector.corners = sector.corners.map(to);
+        Object.assign(sector, to(sector));
+      });
+      scene.fit(this.sceneView);
+    });
+  }
+
   tribe(id) {
     return TRIBES[this.world.players[id].leader];
   }
@@ -588,9 +616,7 @@ export default class Epochs {
 
   makeScene() {
     return new Scene({
-      ...(this.portrait
-        ? { left: 32, top: 108, bottom: 468 }
-        : { left: 0, top: 0, bottom: 560 }),
+      ...this.sceneView,
       colours: this.world.players.map(({ leader }) => TRIBES[leader].cloth),
       play: (name, { x, ...options }) =>
         this.play(name, { x: (x / SCENE_WIDTH) * this.width, ...options }),

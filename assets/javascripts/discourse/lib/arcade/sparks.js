@@ -25,6 +25,11 @@ export default class Sparks {
     this.#shake = Math.max(this.#shake, strength);
   }
 
+  // Puts everything elsewhere, when the field gets another shape.
+  relocate(to) {
+    this.#all.forEach((spark) => Object.assign(spark, to(spark)));
+  }
+
   // Glowing bits that fly in all directions.
   scatter({ x, y, count, speed, colour, life = 0.7, size = 3, fall = 0 }) {
     for (let i = 0; i < count; i++) {

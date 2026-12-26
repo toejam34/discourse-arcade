@@ -2,6 +2,7 @@ import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { concat } from "@ember/helper";
 import { action } from "@ember/object";
+import { schedule } from "@ember/runloop";
 import { service } from "@ember/service";
 import { trustHTML } from "@ember/template";
 import { modifier } from "ember-modifier";
@@ -11,7 +12,12 @@ import { eq } from "discourse/truth-helpers";
 import DButton from "discourse/ui-kit/d-button";
 import dIcon from "discourse/ui-kit/helpers/d-icon";
 import { i18n } from "discourse-i18n";
-import { isPortrait, roomFor, scrollToPlayer } from "../lib/arcade/fit.js";
+import {
+  fullScreenRoom,
+  roomFor,
+  scrollToPlayer,
+  sizeFor,
+} from "../lib/arcade/fit.js";
 import { formatScore } from "../lib/arcade/format.js";
 import { gameControls, stageName } from "../lib/arcade/registry.js";
 import Runner from "../lib/arcade/runner.js";
@@ -41,7 +47,10 @@ export default class ArcadePlayer extends Component {
   @tracked note = null;
   @tracked muted = this.keyValueStore.get(MUTED_KEY) === "true";
   @tracked musicOn = this.keyValueStore.get(MUSIC_OFF_KEY) !== "true";
-  @tracked size = this.args.game.size({ portrait: isPortrait() });
+  @tracked size = sizeFor(this.args.game);
+  // How the game fills the screen. "screen" is real full screen. "window" fills
+  // the browser window, for browsers without it, like all those on iPhones.
+  @tracked fullScreen = null;
 
   sound = new Sound({ muted: this.muted, musicOn: this.musicOn });
   playId = null;
@@ -51,7 +60,7 @@ export default class ArcadePlayer extends Component {
 
   setupCanvas = modifier((canvas) => {
     this.canvas = canvas;
-    this.drawPreview();
+    this.drawPreview(this.size);
   });
 
   // Keeps the field as large as the window allows, also while that changes.
@@ -59,21 +68,31 @@ export default class ArcadePlayer extends Component {
     this.player = player;
     const stage = player.querySelector(".arcade-player__stage");
     const fit = () => {
-      stage.style.setProperty("--arcade-room", `${roomFor(player, stage)}px`);
+      const height = this.fullScreen
+        ? fullScreenRoom(player, stage).height
+        : roomFor(player, stage);
+      stage.style.setProperty("--arcade-room", `${height}px`);
     };
     const settle = () => {
       fit();
-      if (this.playing || this.paused) {
+      if (!this.fullScreen && (this.playing || this.paused)) {
         scrollToPlayer(player);
       }
     };
     let settling;
     const resized = () => {
-      this.chooseSize();
       settle();
-      // The forum around it may still switch to another layout.
+      // The forum around it may still switch to another layout, and a phone that
+      // unfolds goes through sizes that don't last.
       clearTimeout(settling);
-      settling = setTimeout(settle, SETTLE_AFTER);
+      settling = setTimeout(() => {
+        this.chooseSize(stage);
+        settle();
+      }, SETTLE_AFTER);
+    };
+    this.refit = () => {
+      this.chooseSize(stage);
+      settle();
     };
 
     // What is below the field can take up more or fewer lines.
@@ -82,6 +101,8 @@ export default class ArcadePlayer extends Component {
       .filter((child) => child !== stage)
       .forEach((child) => observer.observe(child));
     window.addEventListener("resize", resized);
+    window.addEventListener("keydown", this.leaveOnEscape, { capture: true });
+    document.addEventListener("fullscreenchange", this.fullScreenChanged);
     window.visualViewport?.addEventListener("resize", fit);
     fit();
 
@@ -89,6 +110,11 @@ export default class ArcadePlayer extends Component {
       observer.disconnect();
       clearTimeout(settling);
       window.removeEventListener("resize", resized);
+      window.removeEventListener("keydown", this.leaveOnEscape, {
+        capture: true,
+      });
+      document.removeEventListener("fullscreenchange", this.fullScreenChanged);
+      document.documentElement.classList.remove("arcade-full-screen");
       window.visualViewport?.removeEventListener("resize", fit);
     };
   });
@@ -155,20 +181,106 @@ export default class ArcadePlayer extends Component {
     }));
   }
 
-  // Tall or wide. That can't change in the middle of a game.
-  chooseSize() {
-    const size = this.args.game.size({ portrait: isPortrait() });
-    // A new size also draws a new preview, see setupCanvas.
-    if (!this.runner?.running && size.width !== this.size.width) {
-      this.size = size;
+  // Tall or wide. In the middle of a game only some games can change that.
+  chooseSize(stage) {
+    const size = sizeFor(
+      this.args.game,
+      this.fullScreen && fullScreenRoom(this.player, stage)
+    );
+    if (size.width === this.size.width) {
+      return;
+    }
+    if (this.runner?.running) {
+      if (!this.runner.resize(size)) {
+        return;
+      }
+      // Time to find everything again.
+      this.runner.setPaused(true);
+    }
+    // This also draws a new preview, see setupCanvas.
+    this.size = size;
+  }
+
+  drawPreview(size) {
+    if (this.runner?.running) {
+      return;
+    }
+    const context = this.canvas.getContext("2d");
+    this.canvas.width = size.width;
+    this.canvas.height = size.height;
+    new this.args.game(size).draw(context);
+  }
+
+  @action
+  async toggleFullScreen() {
+    if (this.fullScreen === "screen") {
+      this.leaving = true;
+      document.exitFullscreen();
+    } else if (this.fullScreen) {
+      this.setFullScreen(null);
+    } else {
+      try {
+        await this.player.requestFullscreen({ navigationUI: "hide" });
+      } catch {
+        // Not possible here, or not allowed.
+        this.fillWindow();
+      }
     }
   }
 
-  drawPreview() {
-    const context = this.canvas.getContext("2d");
-    this.canvas.width = this.size.width;
-    this.canvas.height = this.size.height;
-    new this.args.game(this.size).draw(context);
+  // Popovers are above everything else, wherever they are in the page.
+  fillWindow() {
+    if (this.isDestroying) {
+      return;
+    }
+    this.player.popover = "manual";
+    this.player.showPopover?.();
+    this.setFullScreen("window");
+  }
+
+  // Also when it was the browser that ended it.
+  @action
+  fullScreenChanged() {
+    if (document.fullscreenElement === this.player) {
+      this.setFullScreen("screen");
+    } else if (this.fullScreen === "screen") {
+      if (!this.leaving) {
+        this.runner?.setPaused(true);
+      }
+      this.setFullScreen(null);
+    }
+  }
+
+  @action
+  leaveOnEscape(event) {
+    if (event.key === "Escape" && this.fullScreen === "window") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.setFullScreen(null);
+    }
+  }
+
+  setFullScreen(fullScreen) {
+    this.leaving = false;
+    this.fullScreen = fullScreen;
+    document.documentElement.classList.toggle(
+      "arcade-full-screen",
+      !!fullScreen
+    );
+    if (fullScreen) {
+      const touch = window.matchMedia("(pointer: coarse)").matches;
+      this.showText(
+        i18n(`arcade.leave_full_screen_${touch ? "touch" : "keys"}`),
+        { icon: "compress" }
+      );
+    } else {
+      this.player.removeAttribute("popover");
+      if (this.note?.icon) {
+        this.note = null;
+      }
+    }
+    // Once everything is where it belongs in the new layout.
+    schedule("afterRender", () => this.isDestroying || this.refit());
   }
 
   @action
@@ -190,6 +302,10 @@ export default class ArcadePlayer extends Component {
     } catch (error) {
       if (!this.isDestroying) {
         this.phase = "ready";
+        // The message would be behind the game.
+        if (this.fullScreen) {
+          await this.toggleFullScreen();
+        }
         popupAjaxError(error);
       }
       return;
@@ -210,7 +326,9 @@ export default class ArcadePlayer extends Component {
       onStageWon: this.stageWon,
     });
     this.phase = "playing";
-    scrollToPlayer(this.player);
+    if (!this.fullScreen) {
+      scrollToPlayer(this.player);
+    }
     this.sound.playSong(this.args.game.music ?? null, { anew: true });
     this.runner.start();
   }
@@ -250,12 +368,12 @@ export default class ArcadePlayer extends Component {
       stage: stageName(this.args.gameKey, stage),
       score: formatScore(score),
     });
-    this.showText(text, failed);
+    this.showText(text, { failed });
   }
 
-  showText(text, failed = false) {
+  showText(text, { failed = false, icon = null } = {}) {
     clearTimeout(this.noteTimer);
-    this.note = { text, failed };
+    this.note = { text, failed, icon };
     this.noteTimer = setTimeout(() => (this.note = null), NOTE_FOR);
   }
 
@@ -353,7 +471,11 @@ export default class ArcadePlayer extends Component {
 
   <template>
     <div
-      class={{concat "arcade-player" (if @game.hidesCursor " --no-cursor")}}
+      class={{concat
+        "arcade-player"
+        (if @game.hidesCursor " --no-cursor")
+        (if this.fullScreen " --full-screen")
+      }}
       data-phase={{this.phase}}
       style={{this.aspect}}
       {{this.fitWindow}}
@@ -372,7 +494,10 @@ export default class ArcadePlayer extends Component {
                 "arcade-player__note"
                 (if this.note.failed " --failed")
               }}
-            >{{this.note.text}}</p>
+            >
+              {{this.note.text}}
+              {{#if this.note.icon}}{{dIcon this.note.icon}}{{/if}}
+            </p>
           {{/if}}
         </div>
 
@@ -420,6 +545,15 @@ export default class ArcadePlayer extends Component {
                 />
               {{/if}}
             {{/if}}
+
+            {{#unless this.fullScreen}}
+              <DButton
+                class="btn-default arcade-player__fill"
+                @action={{this.toggleFullScreen}}
+                @icon="expand"
+                @label="arcade.full_screen"
+              />
+            {{/unless}}
           </div>
         {{/unless}}
       </div>
@@ -476,6 +610,16 @@ export default class ArcadePlayer extends Component {
           @action={{this.toggleSound}}
           @icon={{if this.muted "volume-xmark" "volume-high"}}
           @title={{if this.muted "arcade.sound_on" "arcade.sound_off"}}
+        />
+        <DButton
+          class="btn-flat arcade-player__full-screen"
+          @action={{this.toggleFullScreen}}
+          @icon={{if this.fullScreen "compress" "expand"}}
+          @title={{if
+            this.fullScreen
+            "arcade.leave_full_screen"
+            "arcade.full_screen"
+          }}
         />
       </div>
     </div>

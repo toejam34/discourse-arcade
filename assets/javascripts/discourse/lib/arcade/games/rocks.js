@@ -161,6 +161,25 @@ export default class Rocks {
     this.startWave();
   }
 
+  // Everything keeps its place in a field of another shape.
+  resize({ width, height }) {
+    const to = ({ x, y }) => ({
+      x: (x / this.width) * width,
+      y: (y / this.height) * height,
+    });
+    [
+      this.ship,
+      this.saucer,
+      ...this.rocks,
+      ...this.shots,
+      ...this.enemyShots,
+      ...this.chips,
+    ].forEach((thing) => thing && Object.assign(thing, to(thing)));
+    this.sparks.relocate(to);
+    this.width = width;
+    this.height = height;
+  }
+
   // Plays a sound, from the side where it happens.
   play(name, { x = this.width / 2, ...options } = {}) {
     const side = SoundSet.side(x, this.width);

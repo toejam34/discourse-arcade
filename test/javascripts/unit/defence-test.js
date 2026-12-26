@@ -130,4 +130,24 @@ module("Discourse Arcade | Unit | defence", function () {
     assert.false(game.over);
     assert.true(worst <= 0, `score ${game.score} after ${seconds} s`);
   });
+
+  test("a missile still hits its city, at the same moment, in a field of another shape", function (assert) {
+    const game = newGame();
+    game.enemies = [
+      game.makeMissile(
+        { x: 100, y: 0 },
+        { x: game.cities[5].x, y: game.groundY - 6 },
+        100
+      ),
+    ];
+    const [missile] = game.enemies;
+    run(game, 1);
+    const { left } = missile;
+    game.resize({ width: 640, height: 780 });
+
+    assert.strictEqual(missile.left, left);
+    assert.strictEqual(missile.target.x, game.cities[5].x);
+    assert.true(Math.abs(missile.x + missile.vx * left - missile.target.x) < 1);
+    assert.true(Math.abs(missile.y + missile.vy * left - missile.target.y) < 1);
+  });
 });

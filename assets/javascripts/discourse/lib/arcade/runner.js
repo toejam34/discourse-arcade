@@ -138,6 +138,20 @@ export default class Runner {
     }
   }
 
+  // Gives the field another shape in the middle of a game. Returns whether the
+  // game can do that.
+  resize(size) {
+    if (!this.game.resize) {
+      return false;
+    }
+    this.game.resize(size);
+    // A finger or the mouse is now somewhere else in the field.
+    this.#pointer = null;
+    this.#taps = [];
+    this.#resize();
+    return true;
+  }
+
   // `source` keeps two fingers, or a finger and a key, on one action apart.
   press(action, source = action) {
     if (this.paused) {

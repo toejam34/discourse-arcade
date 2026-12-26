@@ -1,4 +1,10 @@
-import { click, render, waitFor } from "@ember/test-helpers";
+import {
+  click,
+  find,
+  render,
+  triggerKeyEvent,
+  waitFor,
+} from "@ember/test-helpers";
 import { module, test } from "qunit";
 import { setupRenderingTest } from "discourse/tests/helpers/component-test";
 import pretender, {
@@ -82,5 +88,29 @@ module("Integration | Component | arcade-player", function (hooks) {
     await waitFor(".arcade-player[data-phase='over']");
 
     assert.dom(".arcade-player__note.--failed").exists();
+  });
+
+  test("fills the window without real full screen, and says how to leave it", async function (assert) {
+    await render(
+      <template>
+        <ArcadePlayer @game={{QuickGame}} @gameKey="epochs" />
+      </template>
+    );
+    // Like Safari on an iPhone.
+    find(".arcade-player").requestFullscreen = undefined;
+    await click(".arcade-player__full-screen");
+
+    assert.dom(".arcade-player").hasClass("--full-screen");
+    assert.true(find(".arcade-player").matches(":popover-open"));
+    assert.dom(".arcade-player__note").includesText("To leave full screen");
+
+    await triggerKeyEvent(document.body, "keydown", "Escape");
+    assert.dom(".arcade-player").doesNotHaveClass("--full-screen");
+    assert.dom(".arcade-player__note").doesNotExist();
+    assert.dom(".arcade-player").isVisible();
+
+    await click(".arcade-player__full-screen");
+    await click(".arcade-player__full-screen");
+    assert.dom(".arcade-player").doesNotHaveClass("--full-screen");
   });
 });

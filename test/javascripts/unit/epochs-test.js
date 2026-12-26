@@ -943,4 +943,20 @@ module("Discourse Arcade | Unit | epochs", function () {
     }
     assert.true(islands >= 12, `${islands} islands won in 6 games`);
   });
+
+  test("the panel and the map move when the field gets another shape", function (assert) {
+    const game = newGame();
+    const { world } = game;
+    game.resize({ width: 640, height: 940 });
+
+    assert.strictEqual(game.world, world);
+    const { x, y, width, height } = game.map;
+    world.sectors.forEach((sector) => {
+      assert.strictEqual(game.sectorAt(sector), sector);
+      assert.strictEqual(sector.x, Math.min(Math.max(sector.x, x), x + width));
+      assert.strictEqual(sector.y, Math.min(Math.max(sector.y, y), y + height));
+    });
+    game.draw(document.createElement("canvas").getContext("2d"));
+    step(game);
+  });
 });

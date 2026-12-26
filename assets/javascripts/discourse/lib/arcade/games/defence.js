@@ -142,6 +142,36 @@ export default class Defence {
     return this.cities.filter(({ alive }) => alive);
   }
 
+  // Everything keeps its place in a field of another shape, and missiles still
+  // arrive at the same moment.
+  resize({ width, height }) {
+    const groundY = height - GROUND;
+    const across = width / this.width;
+    const down = groundY / this.groundY;
+    const to = ({ x, y }) => ({ x: x * across, y: y * down });
+
+    [...this.shots, ...this.enemies].forEach((missile) => {
+      const start = to({ x: missile.startX, y: missile.startY });
+      Object.assign(missile, to(missile), {
+        startX: start.x,
+        startY: start.y,
+        target: to(missile.target),
+        vx: missile.vx * across,
+        vy: missile.vy * down,
+        splitAt: missile.splitAt && missile.splitAt * down,
+      });
+    });
+    [this.cursor, this.plane, ...this.blasts].forEach(
+      (thing) => thing && Object.assign(thing, to(thing))
+    );
+    [...this.bases, ...this.cities].forEach((place) => (place.x *= across));
+    this.sparks.relocate(to);
+    this.slot *= across;
+    this.groundY = groundY;
+    this.width = width;
+    this.height = height;
+  }
+
   // Plays a sound, from the side where it happens.
   play(name, { x = this.width / 2, ...options } = {}) {
     const side = SoundSet.side(x, this.width);
