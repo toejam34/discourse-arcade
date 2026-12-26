@@ -1,16 +1,16 @@
 import { i18n } from "discourse-i18n";
 import { asset } from "../asset.js";
-import { recordedSong } from "../songs/recorded.js";
+import { recordedSongs } from "../songs/recorded.js";
+import SoundSet from "../sound-set.js";
 import { art, drawFrame, makeCanvas, preload, SHEETS } from "./epochs/art.js";
 import { drawElement } from "./epochs/elements.js";
 import Panel, { PAGES } from "./epochs/panel.js";
-import Scene, { preloadLands } from "./epochs/scene.js";
+import Scene, { preloadLands, WIDTH as SCENE_WIDTH } from "./epochs/scene.js";
 import { MACHINES, POSES } from "./epochs/soldiers.js";
 import Voices from "./epochs/voices.js";
 import World, {
   armedMen,
   BUILDINGS,
-  DESIGNS,
   ELEMENTS,
   EPOCHS_AHEAD,
   ISLANDS_PER_EPOCH,
@@ -72,42 +72,83 @@ const TRIBES = [
   { land: "#2f5fae", light: "#86b8ff", cloth: "#3f7dff" },
   { land: "#a3831a", light: "#ffd84a", cloth: "#ffc814" },
 ];
-// How the fighting sounds, from clubs to lasers: the first epoch it applies
-// to and the sound itself.
-const WEAPONS = [
-  {
-    from: 7,
-    play: (sound) =>
-      sound.tone({ from: 1800, to: 240, seconds: 0.16, volume: 0.05 }),
-  },
-  {
-    from: 4,
-    play: (sound) =>
-      sound.noise({ seconds: 0.16, frequency: 2600, volume: 0.16 }),
-  },
-  {
-    from: 1,
-    play: (sound) =>
-      sound.tone({
-        from: 2300,
-        to: 1700,
-        seconds: 0.07,
-        type: "triangle",
-        volume: 0.09,
-      }),
-  },
-  {
-    from: 0,
-    play: (sound) =>
-      sound.tone({
-        from: 190,
-        to: 90,
-        seconds: 0.08,
-        type: "triangle",
-        volume: 0.22,
-      }),
-  },
-];
+// How many recordings there are of every sound, apart from the speech. The
+// weapons of every epoch sound different: w0 are clubs, w9 is the last.
+const SOUNDS = new SoundSet("epochs-sounds", {
+  w0: 3,
+  w1: 3,
+  w2: 4,
+  w3: 3,
+  w4: 2,
+  w5: 3,
+  w6: 2,
+  w7: 2,
+  w8: 2,
+  w9: 3,
+  blast: 3,
+  collapse: 1,
+  fall: 3,
+  launch: 1,
+  nuke: 1,
+  hammer: 4,
+  pick: 4,
+  engine: 1,
+  epoch: 1,
+  design: 1,
+  done: 1,
+  built: 1,
+  produced: 1,
+  attacked: 1,
+  incoming: 1,
+  captured: 1,
+  lost: 1,
+  settled: 1,
+  victory: 1,
+  defeat: 1,
+  allied: 1,
+  broken: 1,
+  offered: 1,
+  click: 1,
+  man: 1,
+  back: 1,
+  page: 1,
+  refuse: 1,
+  arm: 1,
+  place: 1,
+  mend: 1,
+  march: 1,
+  speed: 1,
+  sleep: 1,
+  land: 1,
+});
+// How the buttons sound.
+const BUTTONS = {
+  page: "page",
+  mend: "mend",
+  suspend: "sleep",
+  rest: "back",
+  more: "man",
+  less: "back",
+  defend: "place",
+};
+const CAN_REFUSE = ["blueprint", "product", "site", "mend", "suspend"];
+// What is heard along with the words when something happens.
+const EVENTS = {
+  weapon: "design",
+  defence: "design",
+  shield: "design",
+  researched: "done",
+  lab: "built",
+  mine: "built",
+  factory: "built",
+  destroyed: "collapse",
+  struck: "nuke",
+  nuked: "nuke",
+  deterred: "launch",
+  crumbling: "collapse",
+  refused: "refuse",
+  repelled: "settled",
+};
 const ALARMS = ["attacked", "incoming"];
 // What needs the player's attention at once.
 const SLOW_DOWN = ["attacked", "incoming", "crumbling"];
@@ -141,7 +182,11 @@ function islandsWith(first) {
 }
 
 export default class Epochs {
-  static music = recordedSong("epochs-music", { bars: 64, bpm: 170 });
+  static music = recordedSongs("epochs-music", [
+    { name: "Old Gods", file: "soundtrack", bars: 64, bpm: 170 },
+    { name: "Firstlight", file: "firstlight", bars: 64, bpm: 170 },
+    { name: "Ironworks", file: "ironworks", bars: 64, bpm: 174 },
+  ]);
   static usesPointer = true;
   static touch = [];
 
@@ -177,6 +222,7 @@ export default class Epochs {
     this.height = height;
     this.random = random;
     this.sound = sound;
+    SOUNDS.prepare(sound);
 
     this.over = false;
     this.time = 0;
@@ -546,6 +592,8 @@ export default class Epochs {
         ? { left: 32, top: 108, bottom: 468 }
         : { left: 0, top: 0, bottom: 560 }),
       colours: this.world.players.map(({ leader }) => TRIBES[leader].cloth),
+      play: (name, { x, ...options }) =>
+        this.play(name, { x: (x / SCENE_WIDTH) * this.width, ...options }),
     });
   }
 
@@ -628,6 +676,7 @@ export default class Epochs {
         this.nextIslandIn = ISLAND_SECONDS;
       }
       this.say("defeat");
+      this.play("defeat");
       const winner = this.world.players.find(({ id }) =>
         this.world.isAlive(id)
       );
@@ -659,7 +708,7 @@ export default class Epochs {
       this.nextIslandIn = ISLAND_SECONDS;
     }
     this.say("victory");
-    this.sound?.tone({ from: 392, to: 784, seconds: 0.7, type: "triangle" });
+    this.play("victory");
   }
 
   // The three islands of the next epoch, and the men for them.
@@ -747,7 +796,7 @@ export default class Epochs {
       text: islandName(this.world.island),
       until: this.time + 3,
     };
-    this.sound?.tone({ from: 220, to: 440, seconds: 0.4, type: "triangle" });
+    this.play("land");
   }
 
   // --- holding a button or key ---
@@ -791,7 +840,8 @@ export default class Epochs {
     }
   }
 
-  // Fighting is only heard where the player's men are involved.
+  // Fighting in view is heard as it is seen. Elsewhere it is a distant noise,
+  // and only where the player's men are involved.
   stepClash(dt) {
     this.clashIn -= dt;
     if (this.clashIn > 0) {
@@ -799,7 +849,10 @@ export default class Epochs {
     }
     const { world } = this;
     const field = world.sectors.find(
-      (sector) => world.isContested(sector) && world.forceIn(sector, PLAYER)
+      (sector) =>
+        sector !== this.selected &&
+        world.isContested(sector) &&
+        world.forceIn(sector, PLAYER)
     );
     if (field && this.sound) {
       this.clashIn = 0.12 + this.random() * 0.25;
@@ -808,8 +861,14 @@ export default class Epochs {
       const [[carried] = [0]] = listArms(arms);
       const level =
         this.random() < 0.5 && guards.length ? Math.max(...guards) : carried;
-      WEAPONS.find(({ from }) => level >= from).play(this.sound);
+      this.play(`w${Math.max(level, 0)}`, { volume: 0.4 });
     }
+  }
+
+  // Plays a sound, from the side where it happens.
+  play(name, { x = this.width / 2, ...options } = {}) {
+    const side = SoundSet.side(x, this.width);
+    SOUNDS.play(this.sound, name, { side, ...options });
   }
 
   // --- messages ---
@@ -823,11 +882,10 @@ export default class Epochs {
         return;
       }
       this.quietUntil = this.time + ALARM_EVERY;
-      this.sound?.tone({ from: 700, to: 500, seconds: 0.4, type: "square" });
-    } else if (event === "epoch" || DESIGNS.includes(event)) {
-      this.sound?.tone({ from: 440, to: 880, seconds: 0.5, type: "triangle" });
-    } else if (["lost", "captured", "nuked", "struck"].includes(event)) {
-      this.sound?.noise({ seconds: 1.1, frequency: 420, volume: 0.26 });
+    }
+    const heard = EVENTS[event] ?? event;
+    if (SOUNDS.has(heard)) {
+      this.play(heard, { volume: 0.7 });
     }
 
     if (event === "offered") {
@@ -924,12 +982,12 @@ export default class Epochs {
     if (sending === "army") {
       if (world.send(this.selected, sector, PLAYER)) {
         this.following = world.marches.at(-1);
-        this.sound?.tone({ from: 300, to: 420, seconds: 0.15 });
+        this.play("march");
         return;
       }
     } else if (sending === "missile") {
       if (world.launch(this.player, this.selected, sector)) {
-        this.sound?.noise({ seconds: 2, frequency: 900, volume: 0.22 });
+        this.play("launch");
         return;
       }
     }
@@ -964,9 +1022,11 @@ export default class Epochs {
     } else if (action === "speed") {
       const next = SPEEDS.indexOf(this.speed) + 1;
       this.speed = SPEEDS[next % SPEEDS.length];
+      this.play("speed", { rate: 0.8 + (next % SPEEDS.length) * 0.25 });
     } else if (action === "send") {
       const ready = !this.sending && this.force?.men >= 1;
       this.sending = ready ? "army" : null;
+      this.play(ready ? "arm" : "refuse");
       if (this.canCommand) {
         panel.page = "army";
       }
@@ -981,6 +1041,7 @@ export default class Epochs {
     } else if (action === "special") {
       const ready = !this.sending && world.canLaunch(this.player);
       this.sending = ready ? "missile" : null;
+      this.play(ready ? "arm" : "refuse");
     } else if (action === "design") {
       done = panel.next();
     } else if (action === "more" || action === "less") {
@@ -997,7 +1058,11 @@ export default class Epochs {
       done = panel.act(action);
     }
     if (done) {
-      this.sound?.tone({ from: 520, seconds: 0.05, volume: 0.04 });
+      const last = action.split(":").at(-1);
+      const name = (last !== "less" && BUTTONS[what]) || BUTTONS[last];
+      this.play(name ?? "click", { volume: 0.6 });
+    } else if (CAN_REFUSE.includes(what)) {
+      this.play("refuse", { volume: 0.6 });
     }
   }
 

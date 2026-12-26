@@ -60,6 +60,10 @@ describe "Arcade" do
     find(".arcade-player__stage canvas").click
     find(".arcade-player__music").click
     expect(page).to have_css(".arcade-player__music.--off")
+    expect(page).to have_no_css(".arcade-player__next-track")
+    find(".arcade-player__music").click
+    find(".arcade-player__next-track").click
+    expect(page).to have_css(".arcade-player__note", text: "Now playing")
     find(".arcade-player__pause").click
     expect(page).to have_css(".arcade-player[data-phase='paused']")
     find(".arcade-player__resume").click
@@ -114,12 +118,27 @@ describe "Arcade" do
       JS
       expect(page.evaluate_async_script(get_status)).to eq(200)
     end
+  end
 
+  it "has a recording of every sound" do
     root = File.expand_path("../..", __dir__)
-    script = File.read("#{root}/assets/javascripts/discourse/lib/arcade/games/breakers/sounds.js")
-    names = script[/NAMES = \[(.*?)\];/m, 1].scan(/"(\w+)"/).flatten
-    recorded = Dir["#{root}/public/audio/breakers/*.mp3"].map { |file| File.basename(file, ".mp3") }
-    expect(recorded).to match_array(names + ["soundtrack"])
+    scripts =
+      Dir["#{root}/assets/javascripts/discourse/lib/arcade/games/**/*.js"].map { File.read(_1) }
+    sets = scripts.flat_map { |script| script.scan(/new SoundSet\("([\w-]+)", \{(.*?)\n\}\)/m) }
+    expect(sets.map(&:first)).to contain_exactly("breakers", "defence", "epochs-sounds", "rocks")
+
+    sets.each do |folder, takes|
+      wanted =
+        takes
+          .scan(/^\s*(\w+): (\d+)/)
+          .flat_map { |name, count| [name] + (2..count.to_i).map { |take| "#{name}-#{take}" } }
+      tracks =
+        scripts
+          .filter_map { |script| script[/recordedSongs\(\s*"#{folder}",\s*\[(.*?)\]/m, 1] }
+          .flat_map { |songs| songs.scan(/file: "(\w+)"/).flatten }
+      recorded = Dir["#{root}/public/audio/#{folder}/*.mp3"].map { File.basename(_1, ".mp3") }
+      expect(recorded).to match_array(wanted + tracks)
+    end
   end
 
   it "shows who is the best on every island" do

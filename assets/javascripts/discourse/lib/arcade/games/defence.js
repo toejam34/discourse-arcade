@@ -1,4 +1,5 @@
-import { recordedSong } from "../songs/recorded.js";
+import { recordedSongs } from "../songs/recorded.js";
+import SoundSet from "../sound-set.js";
 
 // Defence: missiles fall on six cities. Fire from three bases to put
 // explosions in their way, and make the ammunition last.
@@ -19,6 +20,7 @@ const EXTRA_CITY_EVERY = 10_000;
 const READY_SECONDS = 2;
 const TALLY_SECONDS = 3;
 const ENDING_SECONDS = 2.2;
+const HUM_SECONDS = 0.75;
 
 const COLOURS = {
   background: "#0b0d12",
@@ -33,8 +35,32 @@ const COLOURS = {
   blasts: ["#ffffff", "#ffd400", "#ff9f43", "#ff5a36"],
 };
 
+// How many recordings there are of every sound.
+const SOUNDS = new SoundSet("defence", {
+  launch: 3,
+  blast: 4,
+  chain: 3,
+  impact: 2,
+  ground: 2,
+  empty: 1,
+  warning: 1,
+  split: 1,
+  plane: 1,
+  plane_dies: 1,
+  falling: 1,
+  count: 1,
+  city: 1,
+  clear: 1,
+  rebuilt: 1,
+  over: 1,
+});
+
 export default class Defence {
-  static music = recordedSong("defence", { bars: 64, bpm: 174 });
+  static music = recordedSongs("defence", [
+    { name: "Last Light", file: "soundtrack", bars: 64, bpm: 174 },
+    { name: "Blackout", file: "blackout", bars: 64, bpm: 174 },
+    { name: "Countermeasure", file: "countermeasure", bars: 64, bpm: 168 },
+  ]);
   static usesPointer = true;
   // The game draws its own crosshair.
   static hidesCursor = true;
@@ -90,6 +116,7 @@ export default class Defence {
       size: 0.6 + this.random() * 1.2,
     }));
 
+    SOUNDS.prepare(sound);
     this.startWave();
   }
 
@@ -99,6 +126,12 @@ export default class Defence {
 
   get livingCities() {
     return this.cities.filter(({ alive }) => alive);
+  }
+
+  // Plays a sound, from the side where it happens.
+  play(name, { x = this.width / 2, ...options } = {}) {
+    const side = SoundSet.side(x, this.width);
+    SOUNDS.play(this.sound, name, { side, ...options });
   }
 
   step(dt, { held, pressed, pointer = null, taps = [] }) {
@@ -156,7 +189,7 @@ export default class Defence {
         .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
 
     if (!base?.ammo) {
-      this.sound?.tone({ from: 110, to: 80, seconds: 0.12, volume: 0.06 });
+      this.play("empty", { x });
       return;
     }
 
@@ -164,7 +197,7 @@ export default class Defence {
     this.shots.push(
       this.makeMissile({ x: base.x, y: this.groundY - 18 }, target, SHOT_SPEED)
     );
-    this.sound?.tone({ from: 260, to: 1100, seconds: 0.16, volume: 0.05 });
+    this.play("launch", { x: base.x, volume: 0.7 });
   }
 
   makeMissile(from, target, speed) {
@@ -201,9 +234,11 @@ export default class Defence {
 
   // --- explosions ---
 
-  explode({ x, y }) {
+  explode({ x, y }, sound = "blast") {
     this.blasts.push({ x, y, age: 0, radius: 0 });
-    this.sound?.noise({ seconds: 0.45, frequency: 700, volume: 0.13 });
+    if (sound) {
+      this.play(sound, { x, volume: 0.8 });
+    }
   }
 
   stepBlasts(dt) {
@@ -259,6 +294,7 @@ export default class Defence {
         for (let i = 0; i < group; i++) {
           this.launch();
         }
+        this.play("falling", { x: this.enemies.at(-1).startX, volume: 0.4 });
         this.toLaunch -= group;
         this.launchIn =
           Math.max(0.9, 3.4 - this.wave * 0.2) * (0.7 + this.random() * 0.6);
@@ -273,12 +309,13 @@ export default class Defence {
 
       if (this.inBlast(enemy)) {
         this.addScore(POINTS.missile);
-        this.explode(enemy);
+        this.explode(enemy, "chain");
       } else if (landed) {
         this.land(enemy.target);
       } else {
         if (enemy.splitAt !== null && enemy.y >= enemy.splitAt) {
           enemy.splitAt = null;
+          this.play("split", { x: enemy.x, volume: 0.6 });
           this.launch({ x: enemy.x, y: enemy.y });
           this.launch({ x: enemy.x, y: enemy.y });
         }
@@ -290,13 +327,13 @@ export default class Defence {
   }
 
   land({ x, y }) {
-    this.explode({ x, y });
-    this.sound?.noise({ seconds: 0.8, frequency: 380, volume: 0.25 });
+    this.explode({ x, y }, null);
 
     const city = this.cities.find((other) => other.alive && other.x === x);
     if (city) {
       city.alive = false;
     }
+    this.play(city ? "impact" : "ground", { x });
     const base = this.bases.find((other) => other.x === x);
     if (base) {
       base.ammo = 0;
@@ -315,6 +352,7 @@ export default class Defence {
             y: (0.15 + this.random() * 0.25) * this.height,
             vx: (fromLeft ? 1 : -1) * Math.min(70 + this.wave * 6, 150),
             dropIn: 1.5 + this.random() * 1.5,
+            humIn: 0,
           };
         }
       }
@@ -322,6 +360,11 @@ export default class Defence {
     }
 
     const plane = this.plane;
+    plane.humIn -= dt;
+    if (plane.humIn <= 0) {
+      plane.humIn = HUM_SECONDS;
+      this.play("plane", { x: plane.x, volume: 0.5 });
+    }
     plane.x += plane.vx * dt;
     plane.dropIn -= dt;
     if (plane.dropIn <= 0 && plane.x > 0 && plane.x < this.width) {
@@ -331,7 +374,7 @@ export default class Defence {
 
     if (this.inBlast(plane, 10)) {
       this.addScore(POINTS.plane);
-      this.explode(plane);
+      this.explode(plane, "plane_dies");
       this.endPlane();
     } else if (plane.x < -40 || plane.x > this.width + 40) {
       this.endPlane();
@@ -348,6 +391,7 @@ export default class Defence {
   startWave() {
     this.wave += 1;
     this.readyIn = READY_SECONDS;
+    this.play("warning", { volume: 0.6 });
     this.tallyIn = null;
     this.tally = null;
     this.toLaunch = Math.min(8 + this.wave * 2, 30);
@@ -363,6 +407,7 @@ export default class Defence {
       const lost = this.cities.filter(({ alive }) => !alive);
       lost[Math.floor(this.random() * lost.length)].alive = true;
       this.spareCities -= 1;
+      this.play("rebuilt", { delay: 0.4 });
     }
   }
 
@@ -391,7 +436,7 @@ export default class Defence {
 
     if (!this.livingCities.length && !this.spareCities) {
       this.endingIn = ENDING_SECONDS;
-      this.sound?.tone({ from: 440, to: 55, seconds: 1.6, type: "sawtooth" });
+      this.play("over");
     } else if (!busy) {
       this.finishWave();
     }
@@ -407,7 +452,14 @@ export default class Defence {
     this.tallyIn = TALLY_SECONDS;
     this.score += bonus;
     this.earnCities();
-    this.sound?.tone({ from: 520, to: 1040, seconds: 0.4, type: "triangle" });
+    this.play("clear");
+    // One after another, like the pictures of what is left.
+    for (let i = 0; i < cities; i++) {
+      this.play("city", { delay: 0.5 + i * 0.16, gap: 0, volume: 0.6 });
+    }
+    for (let i = 0; i < spareShots; i++) {
+      this.play("count", { delay: 1.6 + i * 0.04, gap: 0, volume: 0.4 });
+    }
   }
 
   addScore(points) {

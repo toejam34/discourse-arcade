@@ -144,6 +144,10 @@ export default class ArcadePlayer extends Component {
     return this.phase === "paused";
   }
 
+  get canSkipTrack() {
+    return this.playing && this.musicOn && !this.muted;
+  }
+
   get touchSides() {
     return ["left", "right"].map((side) => ({
       side,
@@ -207,7 +211,7 @@ export default class ArcadePlayer extends Component {
     });
     this.phase = "playing";
     scrollToPlayer(this.player);
-    this.sound.playSong(this.args.game.music ?? null);
+    this.sound.playSong(this.args.game.music ?? null, { anew: true });
     this.runner.start();
   }
 
@@ -242,11 +246,15 @@ export default class ArcadePlayer extends Component {
     if (this.isDestroying) {
       return;
     }
-    clearTimeout(this.noteTimer);
     const text = i18n(`arcade.${key}`, {
       stage: stageName(this.args.gameKey, stage),
       score: formatScore(score),
     });
+    this.showText(text, failed);
+  }
+
+  showText(text, failed = false) {
+    clearTimeout(this.noteTimer);
     this.note = { text, failed };
     this.noteTimer = setTimeout(() => (this.note = null), NOTE_FOR);
   }
@@ -331,6 +339,16 @@ export default class ArcadePlayer extends Component {
     this.musicOn = !this.musicOn;
     this.keyValueStore.set({ key: MUSIC_OFF_KEY, value: !this.musicOn });
     this.sound.setMusicOn(this.musicOn);
+  }
+
+  // Says what is playing now.
+  @action
+  nextTrack() {
+    this.sound.nextTrack();
+    const { trackName } = this.sound;
+    if (trackName) {
+      this.showText(i18n("arcade.now_playing", { track: trackName }));
+    }
   }
 
   <template>
@@ -444,6 +462,14 @@ export default class ArcadePlayer extends Component {
             @icon="music"
             @title={{if this.musicOn "arcade.music_off" "arcade.music_on"}}
           />
+          {{#if this.canSkipTrack}}
+            <DButton
+              class="btn-flat arcade-player__next-track"
+              @action={{this.nextTrack}}
+              @icon="forward-step"
+              @title="arcade.next_track"
+            />
+          {{/if}}
         {{/if}}
         <DButton
           class="btn-flat arcade-player__sound"

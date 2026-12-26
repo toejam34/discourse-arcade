@@ -5,14 +5,22 @@ import { asset } from "../asset.js";
 // that the loop has no gap.
 const LEAD_IN = 0.25;
 const RATE = 44_100;
+const VOLUME = 0.6;
 
-export function recordedSong(folder, { bars, bpm }) {
-  // Bars were rounded to whole samples when the music was made.
-  const barSeconds = Math.round((RATE * 240) / bpm) / RATE;
+// The soundtracks of a game, from one folder. Each has a name for the player, a
+// file, and its length in bars.
+export function recordedSongs(folder, tracks, volume = VOLUME) {
   return {
-    recording: asset(`audio/${folder}/soundtrack.mp3`),
-    loopStart: LEAD_IN,
-    loopEnd: LEAD_IN + bars * barSeconds,
-    volume: 0.6,
+    tracks: tracks.map(({ name, file, bars, bpm }) => {
+      // Bars were rounded to whole samples when the music was made.
+      const barSeconds = Math.round((RATE * 240) / bpm) / RATE;
+      return {
+        name,
+        recording: asset(`audio/${folder}/${file}.mp3`),
+        loopStart: LEAD_IN,
+        loopEnd: LEAD_IN + bars * barSeconds,
+        volume,
+      };
+    }),
   };
 }

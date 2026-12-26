@@ -2,6 +2,7 @@ import getURL from "discourse/lib/get-url";
 import I18n from "discourse-i18n";
 import Effects from "./effects.js";
 import Music, { noiseBuffer } from "./music.js";
+import Playlist from "./playlist.js";
 import Recording from "./recording.js";
 
 const LOOK_AHEAD = 0.3;
@@ -19,6 +20,7 @@ export default class Sound {
   #voice = null;
   #wanted = null;
   #next = null;
+  #tracksPlayed = Math.floor(Math.random() * 100);
 
   constructor({ muted = false, musicOn = true } = {}) {
     this.muted = muted;
@@ -37,6 +39,11 @@ export default class Sound {
       );
     }
     return this.#effects;
+  }
+
+  // The name of the track that is playing, if it has one.
+  get trackName() {
+    return this.#music?.track?.name ?? null;
   }
 
   // Browsers only allow sound after a click or key press, so call this then.
@@ -70,9 +77,19 @@ export default class Sound {
 
   // Loops a song until it is replaced, or stopped with null. Playing the same
   // song again carries on where it stopped.
-  playSong(song) {
+  playSong(song, { anew = false } = {}) {
     this.song = song;
+    if (anew) {
+      this.#music?.stop();
+      this.#music = null;
+    }
     this.#syncMusic();
+  }
+
+  nextTrack() {
+    if (this.hasMusic) {
+      this.#music?.skip?.();
+    }
   }
 
   tone({ from, to = from, seconds = 0.1, type = "square", volume = 0.08 }) {
@@ -275,9 +292,12 @@ export default class Sound {
     }
 
     if (this.#music?.song !== this.song) {
-      this.#music = this.song.recording
-        ? new Recording(context, this.song, (url) => this.#load(url))
-        : new Music(context, this.song, this.#noiseBuffer(context));
+      const load = (url) => this.#load(url);
+      this.#music = this.song.tracks
+        ? new Playlist(context, this.song, load, this.#tracksPlayed++)
+        : this.song.recording
+          ? new Recording(context, this.song, load)
+          : new Music(context, this.song, this.#noiseBuffer(context));
     }
     this.#music.start();
     const schedule = () =>

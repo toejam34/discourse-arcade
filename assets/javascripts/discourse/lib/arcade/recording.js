@@ -19,16 +19,44 @@ export default class Recording {
     this.#load = load;
   }
 
-  async start() {
-    this.#playing = true;
+  get isReady() {
+    return !!this.#buffer;
+  }
+
+  // When the loop that is playing now is over, or null if none is.
+  get endsAt() {
+    if (!this.#source) {
+      return null;
+    }
+    const { loopStart, loopEnd } = this.song;
+    const length = loopEnd - loopStart;
+    const played = this.#position + this.#context.currentTime - this.#startedAt;
+    return (
+      this.#startedAt -
+      this.#position +
+      (Math.floor(Math.max(played, 0) / length) + 1) * length
+    );
+  }
+
+  // Loads the recording. Returns if that worked.
+  async prepare() {
     try {
       this.#buffer ??= await this.#context.decodeAudioData(
         // Decoding uses up the data it is given.
         (await this.#load(this.song.recording)).slice(0)
       );
+      return true;
     } catch (error) {
       // eslint-disable-next-line no-console
       console.warn("Arcade could not play a soundtrack", error);
+      return false;
+    }
+  }
+
+  // Plays now, or at a moment of the context's clock.
+  async start(at = null) {
+    this.#playing = true;
+    if (!this.#buffer && !(await this.prepare())) {
       return;
     }
 
@@ -48,14 +76,20 @@ export default class Recording {
       loopEnd,
     });
     this.#source.connect(this.#gain);
-    this.#source.start(0, loopStart + this.#position);
-    this.#startedAt = this.#context.currentTime;
+    this.#startedAt = at ?? this.#context.currentTime;
+    this.#source.start(at ?? 0, loopStart + this.#position);
   }
 
-  // Remembers the position, so starting again carries on from there.
-  stop() {
+  // Remembers the position, so starting again carries on from there. With a
+  // moment on the context's clock, it stops for good at that moment.
+  stop(at = null) {
     this.#playing = false;
     if (!this.#source) {
+      return;
+    }
+    if (at !== null) {
+      this.#source.stop(at);
+      this.#source = null;
       return;
     }
     const { loopStart, loopEnd } = this.song;

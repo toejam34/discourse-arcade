@@ -63,23 +63,35 @@ export default class Effects {
   }
 
   // `side` goes from -1, left, to 1, right. A sound that comes again within
-  // `gap` seconds is left out.
+  // `gap` seconds is left out. Several recordings of the same thing share a
+  // `kind`, and count as one sound.
   play(
     address,
-    { volume = 1, rate = 1, side = 0, delay = 0, gap = 0.045 } = {}
+    {
+      volume = 1,
+      rate = 1,
+      side = 0,
+      delay = 0,
+      gap = 0.045,
+      kind = address,
+    } = {}
   ) {
     const { buffer, start } = this.prepare(address);
     const now = this.#context.currentTime;
-    if (!buffer || now - (this.#lastAt.get(address) ?? -1) < gap) {
+    if (!buffer || now - (this.#lastAt.get(kind) ?? -1) < gap) {
       return;
     }
-    this.#lastAt.set(address, now);
+    this.#lastAt.set(kind, now);
 
-    const alike = this.#playing.filter((item) => item.address === address);
-    if (alike.length >= MOST_OF_A_KIND) {
+    // What comes later was asked for in one go, and has to be heard in full.
+    const current = this.#playing.filter((item) => !item.later);
+    const alike = current.filter((item) => item.kind === kind);
+    if (delay) {
+      // Nothing makes way for it.
+    } else if (alike.length >= MOST_OF_A_KIND) {
       alike[0].source.stop();
-    } else if (this.#playing.length >= MOST_AT_ONCE) {
-      this.#playing[0].source.stop();
+    } else if (current.length >= MOST_AT_ONCE) {
+      current[0].source.stop();
     }
 
     const source = this.#context.createBufferSource();
@@ -92,7 +104,7 @@ export default class Effects {
     panner.pan.value = Math.max(-1, Math.min(1, side));
     source.connect(gain).connect(panner).connect(this.#output);
 
-    const item = { address, source };
+    const item = { kind, source, later: delay > 0 };
     this.#playing.push(item);
     source.onended = () => {
       this.#playing = this.#playing.filter((other) => other !== item);

@@ -13,7 +13,7 @@ import { listArms, NUCLEAR } from "./world.js";
 // The close-up of one land. It only shows what the rules decide: people
 // appear, change jobs, march and fall to match the numbers. It therefore uses
 // its own randomness and only moves on while it is being drawn.
-const WIDTH = 704;
+export const WIDTH = 704;
 // Where everything stands on the land.
 const TOWER = { x: 365, y: 205 };
 const SITES = {
@@ -96,7 +96,9 @@ export function preloadLands(island) {
 
 export default class Scene {
   // top and bottom: the part of the scene that is in view.
-  constructor({ left, top, bottom, colours }) {
+  // play: how to make a sound at a place in the scene.
+  constructor({ left, top, bottom, colours, play = () => {} }) {
+    this.play = play;
     this.left = left;
     this.top = top;
     this.bottom = bottom;
@@ -345,6 +347,7 @@ export default class Scene {
   }
 
   fall(man) {
+    this.play("fall", { x: man.x, volume: 0.5, gap: 0.12 });
     this.fallen.push({
       ...man,
       epoch: this.epochOf(man),
@@ -579,6 +582,11 @@ export default class Scene {
         man.wait = between(0.35, 0.6);
         man.pose = man.pose === "hit" ? "lift" : "hit";
         if (man.pose === "hit") {
+          this.play(mining ? "pick" : "hammer", {
+            x: man.x,
+            volume: 0.22,
+            gap: 0.13,
+          });
           const x = man.x + (man.flip ? -19 : 19);
           this.dust(x, man.y - 4, 2, mining ? "190 170 140" : "255 225 150");
         }
@@ -650,7 +658,7 @@ export default class Scene {
       );
     }
 
-    this.heavies().forEach(({ owner, kind, index, side, targets }) => {
+    this.heavies().forEach(({ owner, kind, level, index, side, targets }) => {
       const machine = this.machineOf(owner, index);
       machine.wait -= dt;
       if (machine.wait > 0) {
@@ -659,6 +667,7 @@ export default class Scene {
       machine.wait = HEAVY_EVERY * between(0.7, 1.3);
       machine.firedAt = this.time;
       const { x, y } = this.machinePlace(owner, index, side, kind);
+      this.play(`w${level}`, { x: flies(kind) ? WIDTH / 2 : x, volume: 0.6 });
       const aim = pick(targets);
       const to = aim
         ? { x: aim.x + between(-20, 20), y: aim.y - 6 }
@@ -722,6 +731,7 @@ export default class Scene {
       return Array.from({ length: count }, (_, index) => ({
         ...group,
         kind,
+        level,
         index,
       }));
     });
@@ -787,6 +797,11 @@ export default class Scene {
     man.poseFor = Math.min(0.26, man.wait * 0.6);
 
     const forward = man.flip ? -1 : 1;
+    this.play(`w${Math.max(this.weaponOf(man), 0)}`, {
+      x: man.x,
+      volume: 0.45,
+      gap: 0.07,
+    });
     if (!shot) {
       this.dust(man.x + forward * 20, man.y - 16, 2, "255 245 215");
       return;
@@ -829,6 +844,7 @@ export default class Scene {
 
   land({ kind, to }) {
     if (["rock", "shell", "beam", "rocket"].includes(kind)) {
+      this.play("blast", { x: to.x, volume: 0.6, gap: 0.12 });
       this.explosions.push({
         x: to.x,
         y: to.y + 6,

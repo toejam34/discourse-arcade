@@ -435,16 +435,14 @@ export function drawBolts(context, { bolts, time }) {
         drawLightning(context, points[i - 1], points[i], time);
       }
     });
-    points
-      .slice(1)
-      .forEach((spot) =>
-        drawGlow(context, {
-          ...spot,
-          radius: 52,
-          colour: "120 170 255",
-          alpha: share,
-        })
-      );
+    points.slice(1).forEach((spot) =>
+      drawGlow(context, {
+        ...spot,
+        radius: 52,
+        colour: "120 170 255",
+        alpha: share,
+      })
+    );
   });
   context.restore();
 }

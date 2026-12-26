@@ -1,4 +1,5 @@
-import { recordedSong } from "../songs/recorded.js";
+import { recordedSongs } from "../songs/recorded.js";
+import SoundSet from "../sound-set.js";
 
 // Rocks: fly through a field of rocks, shoot them into smaller rocks,
 // and stay out of the way of what is left.
@@ -17,6 +18,7 @@ const MAX_SHOTS = 5;
 const FIRE_GAP = 0.16;
 
 const START_LIVES = 3;
+const HUM_SECONDS = { large: 0.5, small: 0.36 };
 const EXTRA_LIFE_EVERY = 10_000;
 
 const ROCKS = {
@@ -42,9 +44,34 @@ const COLOURS = {
   star: "#5b6577",
 };
 
+// How many recordings there are of every sound.
+const SOUNDS = new SoundSet("rocks", {
+  fire: 3,
+  thrust: 3,
+  rock_large: 3,
+  rock_medium: 3,
+  rock_small: 4,
+  lost: 1,
+  arrive: 1,
+  jump: 1,
+  saucer_large: 1,
+  saucer_small: 1,
+  saucer_fire: 2,
+  saucer_dies: 1,
+  life: 1,
+  wave: 1,
+  beat_low: 1,
+  beat_high: 1,
+  over: 1,
+});
+
 export default class Rocks {
   // Buttons for touch screens, in the order they appear.
-  static music = recordedSong("rocks", { bars: 80, bpm: 168 });
+  static music = recordedSongs("rocks", [
+    { name: "Escape Velocity", file: "soundtrack", bars: 80, bpm: 168 },
+    { name: "Perihelion", file: "perihelion", bars: 64, bpm: 172 },
+    { name: "Ejecta", file: "ejecta", bars: 64, bpm: 174 },
+  ]);
   static touch = [
     { action: "left", icon: "rotate-left", side: "left" },
     { action: "right", icon: "rotate-right", side: "left" },
@@ -102,8 +129,15 @@ export default class Rocks {
       size: 0.6 + this.random() * 1.2,
     }));
 
+    SOUNDS.prepare(sound);
     this.spawnShip();
     this.startWave();
+  }
+
+  // Plays a sound, from the side where it happens.
+  play(name, { x = this.width / 2, ...options } = {}) {
+    const side = SoundSet.side(x, this.width);
+    SOUNDS.play(this.sound, name, { side, ...options });
   }
 
   step(dt, { held, pressed }) {
@@ -154,6 +188,7 @@ export default class Rocks {
         this.respawnIn -= dt;
         if (this.respawnIn <= 0) {
           this.spawnShip();
+          this.play("arrive");
         }
       }
       return;
@@ -167,8 +202,8 @@ export default class Rocks {
     if (ship.thrusting) {
       ship.vx += Math.cos(ship.angle) * THRUST * dt;
       ship.vy += Math.sin(ship.angle) * THRUST * dt;
-      if (Math.floor(this.time * 12) !== Math.floor((this.time - dt) * 12)) {
-        this.sound?.noise({ seconds: 0.1, frequency: 280, volume: 0.09 });
+      if (Math.floor(this.time * 5) !== Math.floor((this.time - dt) * 5)) {
+        this.play("thrust", { x: ship.x, volume: 0.5 });
       }
     }
 
@@ -205,7 +240,7 @@ export default class Rocks {
     this.fireIn = FIRE_GAP;
     // Shooting gives up the protection of a new ship.
     ship.safeFor = 0;
-    this.sound?.tone({ from: 900, to: 180, seconds: 0.13, volume: 0.05 });
+    this.play("fire", { x: ship.x, volume: 0.6 });
   }
 
   // An emergency escape to a random place, which may be a worse one.
@@ -216,12 +251,12 @@ export default class Rocks {
     ship.y = this.random() * this.height;
     ship.vx = 0;
     ship.vy = 0;
-    this.sound?.tone({ from: 200, to: 1200, seconds: 0.2, type: "sine" });
+    this.play("jump", { x: ship.x });
   }
 
   loseShip() {
     this.burst(this.ship, COLOURS.ship, 22);
-    this.sound?.noise({ seconds: 0.9, frequency: 500, volume: 0.25 });
+    this.play("lost", { x: this.ship.x });
     this.ship = null;
     this.lives -= 1;
 
@@ -230,6 +265,7 @@ export default class Rocks {
     } else {
       this.respawnIn = null;
       this.endingIn = GAME_OVER_SECONDS;
+      this.play("over", { delay: 0.5 });
     }
   }
 
@@ -251,6 +287,7 @@ export default class Rocks {
     this.waveIn = (this.waveIn ?? 1.5) - dt;
     if (this.waveIn <= 0) {
       this.startWave();
+      this.play("wave");
     }
   }
 
@@ -291,7 +328,7 @@ export default class Rocks {
   }
 
   breakRock(rock) {
-    const { smaller, radius } = ROCKS[rock.size];
+    const { smaller } = ROCKS[rock.size];
     this.rocks = this.rocks.filter((other) => other !== rock);
     if (smaller) {
       this.rocks.push(
@@ -300,10 +337,7 @@ export default class Rocks {
       );
     }
     this.burst(rock, COLOURS.rock, 8);
-    this.sound?.noise({
-      seconds: 0.2 + radius / 120,
-      frequency: 1500 - radius * 22,
-    });
+    this.play(`rock_${rock.size}`, { x: rock.x });
   }
 
   // --- saucer ---
@@ -321,6 +355,12 @@ export default class Rocks {
     }
 
     const saucer = this.saucer;
+    // It hums for as long as it is there.
+    saucer.humIn -= dt;
+    if (saucer.humIn <= 0) {
+      saucer.humIn = HUM_SECONDS[saucer.size];
+      this.play(`saucer_${saucer.size}`, { x: saucer.x, volume: 0.5 });
+    }
     saucer.turnIn -= dt;
     if (saucer.turnIn <= 0) {
       saucer.turnIn = 0.8 + this.random();
@@ -354,9 +394,9 @@ export default class Rocks {
       vx: fromLeft ? type.speed : -type.speed,
       vy: 0,
       turnIn: 1,
+      humIn: 0,
       fireIn: type.fireGap,
     };
-    this.sound?.tone({ from: 500, to: 900, seconds: 0.4, type: "triangle" });
   }
 
   saucerFire(saucer) {
@@ -372,7 +412,7 @@ export default class Rocks {
       radius: 2.5,
       life: 1.6,
     });
-    this.sound?.tone({ from: 420, to: 160, seconds: 0.18, volume: 0.05 });
+    this.play("saucer_fire", { x: saucer.x, volume: 0.8 });
   }
 
   endSaucer() {
@@ -382,7 +422,7 @@ export default class Rocks {
 
   breakSaucer() {
     this.burst(this.saucer, COLOURS.saucer, 16);
-    this.sound?.noise({ seconds: 0.5, frequency: 900, volume: 0.2 });
+    this.play("saucer_dies", { x: this.saucer.x });
     this.endSaucer();
   }
 
@@ -430,7 +470,7 @@ export default class Rocks {
     while (this.score >= this.nextLifeAt) {
       this.nextLifeAt += EXTRA_LIFE_EVERY;
       this.lives += 1;
-      this.sound?.tone({ from: 660, to: 1320, seconds: 0.35, type: "sine" });
+      this.play("life");
     }
   }
 
@@ -447,12 +487,7 @@ export default class Rocks {
     if (this.beatIn <= 0) {
       this.beatIn = Math.min(1, 0.32 + this.rocks.length * 0.05);
       this.beatHigh = !this.beatHigh;
-      this.sound?.tone({
-        from: this.beatHigh ? 62 : 52,
-        seconds: 0.12,
-        type: "triangle",
-        volume: 0.22,
-      });
+      this.play(this.beatHigh ? "beat_high" : "beat_low");
     }
   }
 

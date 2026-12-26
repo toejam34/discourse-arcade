@@ -31,6 +31,8 @@ en:
       sound_off: "Turn sound off"
       music_on: "Turn music on"
       music_off: "Turn music off"
+      next_track: "Next track"
+      now_playing: "Now playing: %{track}"
       scoreboard: "Scoreboard"
       whole_game: "Whole game"
       nobody_yet: "Nobody yet"

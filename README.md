@@ -111,7 +111,8 @@ For music, set `static music` to a song. Songs are written as text in
 recording: see `songs/recorded.js`. Only use tunes you wrote or have the
 rights to.
 
-The soundtracks are original pieces. Their drums are real recordings
+Every game has three soundtracks, which follow each other without a gap. They are
+original pieces. Their drums are real recordings
 from [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums),
 which are in the public domain (CC0). Everything else in them is synthesised.
 
@@ -129,9 +130,10 @@ parts of its namesake that take the colour of a tribe. The rules of the game
 are in `lib/arcade/games/epochs/world.js`, apart from everything that
 draws, and how the rivals play is in `rivals.js`.
 
-The sound effects of Breakers are in `public/audio/breakers`. They were made from
-oscillators and noise, without samples. A game plays one with `sound.effect`, and
-`lib/arcade/games/breakers/sounds.js` lists them all.
+The sound effects are in `public/audio/rocks`, `defence`, `epochs-sounds` and
+`breakers`. They were made from oscillators and noise, without samples. Each game
+lists its own in a `SoundSet`, with the number of recordings of each, so that
+something heard over and over varies. `play(sound, name, options)` plays one.
 
 Browsers keep pictures and sounds for a year. So when you raise the version in
 `plugin.rb`, raise it in `lib/arcade/asset.js` and `arcade.scss` too. A test

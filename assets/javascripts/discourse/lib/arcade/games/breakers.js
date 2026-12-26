@@ -1,5 +1,6 @@
 import { i18n } from "discourse-i18n";
-import { recordedSong } from "../songs/recorded.js";
+import { recordedSongs } from "../songs/recorded.js";
+import SoundSet from "../sound-set.js";
 import {
   bounce,
   corrode,
@@ -192,10 +193,15 @@ function drawPlate(context, { x, y, width, height, chosen, strong }) {
 
 export default class Breakers {
   // A little softer than elsewhere, to leave room for all the noise.
-  static music = {
-    ...recordedSong("breakers", { bars: 80, bpm: 174 }),
-    volume: 0.33,
-  };
+  static music = recordedSongs(
+    "breakers",
+    [
+      { name: "The Nest", file: "soundtrack", bars: 80, bpm: 174 },
+      { name: "Brood", file: "brood", bars: 72, bpm: 176 },
+      { name: "Airlock", file: "airlock", bars: 72, bpm: 172 },
+    ],
+    0.33
+  );
   static usesPointer = true;
   static touch = [
     { action: "dive", icon: "angles-down", side: "left" },
@@ -252,7 +258,7 @@ export default class Breakers {
     this.bolts = [];
     this.endingIn = null;
     this.message = null;
-    this.sound?.prepareEffects(Object.values(SOUNDS));
+    SOUNDS.prepare(this.sound);
     preload(["ship", "foes", "limbs", "fire", "dot"]);
     this.startLevel(0);
     this.spawnShip();
@@ -365,8 +371,8 @@ export default class Breakers {
 
   // Plays a sound, from the side where it happens.
   play(name, { x = this.width / 2, ...options } = {}) {
-    const side = (x / this.width - 0.5) * 1.5;
-    this.sound?.effect(SOUNDS[name], { side, ...options });
+    const side = SoundSet.side(x, this.width);
+    SOUNDS.play(this.sound, name, { side, ...options });
   }
 
   say(title, note = null) {
