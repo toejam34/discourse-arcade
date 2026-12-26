@@ -1,11 +1,11 @@
 import { i18n } from "discourse-i18n";
 import { drawElement } from "./elements.js";
+import { ELEMENTS, writeAmount } from "./recipes.js";
 import {
   armedMen,
   BUILDINGS,
   CREW,
   DESIGNS,
-  ELEMENTS,
   FACTORY_FROM,
   listArms,
   NUCLEAR,
@@ -29,6 +29,8 @@ export default class Panel {
   page = "design";
   // Which row the keys for more and less are for.
   focus = 0;
+  // A finished design that is looked at, and in which sector.
+  viewed = null;
 
   constructor(game) {
     this.game = game;
@@ -57,7 +59,7 @@ export default class Panel {
     const { sector, world, game } = this;
     const { x, y, width, row } = game.orders;
     const line = (index, tall = row) => ({ x, y: y + index * tall, width });
-    const spare = Math.floor(sector.idle);
+    const spare = world.spare(sector);
 
     if (this.page === "design" || this.page === "build") {
       const job = this.page === "design" ? "research" : "build";
@@ -157,6 +159,34 @@ export default class Panel {
         ...line(index),
       };
     });
+  }
+
+  // The finished design that was tapped, as long as it is there.
+  get finished() {
+    const { viewed, sector, world } = this;
+    return viewed?.sector === sector &&
+      world.isDesigned(sector, viewed.kind, viewed.level)
+      ? viewed
+      : null;
+  }
+
+  // Bins a finished design, so that it is made out of something else.
+  get binButton() {
+    if (this.page !== "design" || !this.finished) {
+      return [];
+    }
+    const { x, y, width, row, head, bin } = this.game.orders;
+    return [
+      {
+        action: "bin",
+        label: text("bin"),
+        x: x + width - bin,
+        y: y + row + 1,
+        width: bin,
+        height: head - 8,
+        small: true,
+      },
+    ];
   }
 
   get weapons() {
@@ -259,7 +289,9 @@ export default class Panel {
         action: "mend",
         label:
           best >= 0
-            ? text("mend", { name: text(`shields.${best}`) })
+            ? text("mend", {
+                name: this.nameOf({ kind: "shield", level: best }),
+              })
             : text("mend_none"),
         ...sendAt,
         strong: true,
@@ -291,7 +323,14 @@ export default class Panel {
         });
       }
     }
-    return [...tabs, ...steps, ...this.tiles, ...this.sites, ...special];
+    return [
+      ...tabs,
+      ...steps,
+      ...this.binButton,
+      ...this.tiles,
+      ...this.sites,
+      ...special,
+    ];
   }
 
   // Why nothing can be designed right now, if something still could later.
@@ -345,7 +384,11 @@ export default class Panel {
       .slice(0, 4);
   }
 
+  // Shields have no names. Their numbers show how strong they are.
   nameOf({ kind, level }) {
+    if (kind === "shield") {
+      return text("shield", { number: level - this.world.startEpoch + 1 });
+    }
     return text(`${kind}s.${level}`);
   }
 
@@ -378,7 +421,12 @@ export default class Panel {
         return !!product;
       }
       case "blueprint":
-        return world.design(sector, which, Number(last));
+        return this.pickDesign(which, Number(last));
+      case "bin": {
+        const { finished } = this;
+        this.viewed = null;
+        return !!finished && world.bin(sector, finished.kind, finished.level);
+      }
       case "product":
         return this.produce(which, Number(last));
       case "site":
@@ -393,6 +441,14 @@ export default class Panel {
         return world.suspend(sector);
     }
     return false;
+  }
+
+  pickDesign(kind, level) {
+    const { sector, world } = this;
+    const done = world.isDesigned(sector, kind, level);
+    const again = this.finished?.kind === kind && this.finished.level === level;
+    this.viewed = done && !again ? { sector, kind, level } : null;
+    return done || world.design(sector, kind, level);
   }
 
   produce(kind, level) {
@@ -496,7 +552,8 @@ export default class Panel {
   drawProject(context) {
     const { game, sector, world } = this;
     const { x, y, width, row, head } = game.orders;
-    const { project } = sector;
+    const { finished } = this;
+    const project = finished ?? sector.project;
     const top = y + row;
     if (!project) {
       game.write(
@@ -509,24 +566,37 @@ export default class Panel {
       return;
     }
     const { kind, level } = project;
-    const recipe = Object.entries(world.recipe(kind, level));
-    const space = recipe.length * 34;
+    const recipe = Object.entries(world.recipe(sector, kind, level));
+    const wide = 38;
+    const space = recipe.length * wide + (finished ? game.orders.bin + 4 : 0);
+    const suited = world.isSuited(sector, kind, level);
     game.write(context, this.nameOf(project), x + 2, top + head * 0.32, {
       size: game.portrait ? 23 : 19,
       limit: width - space - 6,
     });
     recipe.forEach(([name, amount], index) => {
-      const left = x + width - space + index * 34 + 10;
+      const left = x + width - space + index * wide + 10;
       drawElement(context, name, left, top + head * 0.32, 9);
-      game.write(context, String(amount), left + 11, top + head * 0.34, {
+      game.write(context, writeAmount(amount), left + 11, top + head * 0.34, {
         size: 16,
         colour: GREY,
       });
     });
+    if (suited) {
+      game.write(context, text("suited"), x + 2, top + head - 11, {
+        size: game.portrait ? 17 : 14,
+        colour: GREEN,
+        limit: width - (finished ? game.orders.bin + 8 : 0),
+      });
+    }
+    if (finished) {
+      return;
+    }
     const share =
       (sector.progress[`${kind}-${level}`] ?? 0) /
-      world.designCost(kind, level);
-    game.bar(context, x + 2, top + head - 14, width - 2, share);
+      world.designCost(sector, kind, level);
+    const length = suited ? width * 0.36 : width - 2;
+    game.bar(context, x + width - length, top + head - 14, length, share);
   }
 
   drawTurrets(context) {
@@ -555,6 +625,8 @@ export default class Panel {
     const done = obstacle === "done";
     const chosen = making ? sector.product : sector.project;
     const active = chosen?.kind === kind && chosen.level === level;
+    const viewed =
+      !making && this.finished?.kind === kind && this.finished.level === level;
     const usable = making ? done && level >= FACTORY_FROM : obstacle === null;
 
     game.panel(context, tile);
@@ -608,7 +680,7 @@ export default class Panel {
         limit: x + width - left - 3,
       });
     } else {
-      Object.keys(world.recipe(kind, level)).forEach((name, index) =>
+      Object.keys(world.recipe(sector, kind, level)).forEach((name, index) =>
         drawElement(
           context,
           name,
@@ -618,8 +690,8 @@ export default class Panel {
         )
       );
     }
-    if (active) {
-      context.strokeStyle = YELLOW;
+    if (active || viewed) {
+      context.strokeStyle = viewed ? "#ffffff" : YELLOW;
       context.lineWidth = 2;
       context.strokeRect(x + 1, y + 1, width - 2, height - 2);
     }
@@ -627,7 +699,7 @@ export default class Panel {
       const share = making
         ? chosen.work / world.workFor(kind, level)
         : (sector.progress[`${kind}-${level}`] ?? 0) /
-          world.designCost(kind, level);
+          world.designCost(sector, kind, level);
       context.fillStyle = YELLOW;
       context.fillRect(x + 2, y + height - 5, (width - 4) * share, 3);
     }

@@ -155,7 +155,7 @@ describe "Arcade" do
     find(".arcade-scoreboard__stages-button").click
     expect(page).to have_css(".arcade-scoreboard__stage", count: 28)
     find(".arcade-scoreboard__stage[data-stage='2']", text: rival.username).click
-    expect(page).to have_css(".arcade-scoreboard__stage-name", text: "Banjo")
+    expect(page).to have_css(".arcade-scoreboard__stage-name", text: "Bazooka")
     expect(page).to have_css(".arcade-scoreboard__row", text: "4,321")
 
     find(".arcade-scoreboard__whole").click

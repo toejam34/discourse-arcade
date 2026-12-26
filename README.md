@@ -128,7 +128,10 @@ all games share, are computed from noise. A `Gallery` draws the frames of a shee
 and `Sparks` takes care of explosions, smoke and sparks. A `-tint` picture marks the
 parts of its namesake that take the colour of a tribe. The rules of the game
 are in `lib/arcade/games/epochs/world.js`, apart from everything that
-draws, and how the rivals play is in `rivals.js`.
+draws, and how the rivals play is in `rivals.js`. What everything is made of is
+in `recipes.js`. The minerals and most rules follow the manual of Mega-Lo-Mania;
+what designs cost, and what they are best made of, was checked against
+[Gigalomania](https://github.com/rhunter/gigalomania), an open source remake.
 
 The sound effects are in `public/audio/rocks`, `defence`, `epochs-sounds` and
 `breakers`. They were made from oscillators and noise, without samples. Each game

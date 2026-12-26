@@ -69,7 +69,7 @@ module("Integration | Component | arcade-player", function (hooks) {
     await waitFor(".arcade-player[data-phase='over']");
 
     assert.verifySteps(["1.json 300 300", "2.json 400 700", "final 700 "]);
-    assert.dom(".arcade-player__note").includesText("Banjo");
+    assert.dom(".arcade-player__note").includesText("Bazooka");
     assert.dom(".arcade-player__note").includesText("400");
   });
 

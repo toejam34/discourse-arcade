@@ -96,6 +96,9 @@ export function preloadLands(island) {
   preload(Array.from({ length: SHAPES }, (_, id) => landOf(island, id)));
 }
 
+const CRATER = [352, 335];
+const CRATER_SIZE = 0.85;
+
 export default class Scene {
   // top and bottom: the part of the scene that is in view.
   // play: how to make a sound at a place in the scene.
@@ -1002,6 +1005,9 @@ export default class Scene {
     }
     this.look ??= epoch;
     this.paintLand(context);
+    if (this.sector.crater) {
+      this.paintCrater(context);
+    }
 
     const machines = this.heavies();
     this.fallen.forEach((man) => this.paintFallen(context, man));
@@ -1054,6 +1060,31 @@ export default class Scene {
   }
 
   // Every land is a piece of the island, floating in space.
+  // What a missile leaves, with burnt ground around it.
+  paintCrater(context) {
+    const [x, y] = CRATER;
+    const picture = art("crater");
+    context.save();
+    context.translate(x, y);
+    context.scale(1, 0.62);
+    const burnt = context.createRadialGradient(0, 0, 120, 0, 0, 285);
+    burnt.addColorStop(0, "rgb(20 12 10 / 85%)");
+    burnt.addColorStop(1, "rgb(20 12 10 / 0%)");
+    context.fillStyle = burnt;
+    context.fillRect(-300, -300, 600, 600);
+    context.restore();
+    if (picture) {
+      const { width, height } = picture;
+      context.drawImage(
+        picture,
+        x - (width * CRATER_SIZE) / 2,
+        y - (height * CRATER_SIZE) / 2,
+        width * CRATER_SIZE,
+        height * CRATER_SIZE
+      );
+    }
+  }
+
   paintLand(context) {
     const land = art(landOf(this.world.island, this.sector.id));
     if (land) {

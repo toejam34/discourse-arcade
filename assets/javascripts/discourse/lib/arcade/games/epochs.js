@@ -5,13 +5,13 @@ import SoundSet from "../sound-set.js";
 import { art, drawFrame, preload, SHEETS } from "./epochs/art.js";
 import { drawElement } from "./epochs/elements.js";
 import Panel, { PAGES } from "./epochs/panel.js";
+import { ELEMENTS } from "./epochs/recipes.js";
 import Scene, { preloadLands, WIDTH as SCENE_WIDTH } from "./epochs/scene.js";
 import { MACHINES, POSES } from "./epochs/soldiers.js";
 import Voices from "./epochs/voices.js";
 import World, {
   armedMen,
   BUILDINGS,
-  ELEMENTS,
   EPOCHS_AHEAD,
   ISLANDS_PER_EPOCH,
   LAST_EPOCH,
@@ -523,6 +523,7 @@ export default class Epochs {
         button: 48,
         gap: 6,
         head: 52,
+        bin: 62,
         tile: 72,
         site: 58,
       };
@@ -542,6 +543,7 @@ export default class Epochs {
         button: 32,
         gap: 9,
         head: 40,
+        bin: 40,
         tile: 52,
         site: 40,
       };
@@ -786,7 +788,7 @@ export default class Epochs {
     this.stepRepeat(dt, held, down);
 
     const sector = point && this.sectorAt(point);
-    if (sector?.owner === null) {
+    if (sector) {
       this.selected = sector;
       this.landHere();
       return;
@@ -813,9 +815,7 @@ export default class Epochs {
 
   landHere() {
     const chosen = this.selected;
-    if (!this.world.land(chosen, this.landing)) {
-      return;
-    }
+    this.world.land(chosen, this.landing);
     this.menLeft -= this.landing;
     this.phase = "play";
     this.message = {
@@ -1010,6 +1010,10 @@ export default class Epochs {
         this.following = world.marches.at(-1);
         this.play("march");
         return;
+      }
+      if (sector !== this.selected) {
+        this.message = { text: text("blocked"), until: this.time + 4 };
+        this.play("refuse", { volume: 0.6 });
       }
     } else if (sending === "missile") {
       if (world.launch(this.player, this.selected, sector)) {
@@ -1412,8 +1416,9 @@ export default class Epochs {
 
   drawLand(context, sector) {
     const { corners, owner, sieges } = sector;
-    const land =
-      owner === null
+    const land = sector.crater
+      ? "#3a302c"
+      : owner === null
         ? GROUND[(this.world.island - 1) % GROUND.length]
         : this.tribe(owner).land;
     const [top, , bottom] = corners;
@@ -1445,7 +1450,7 @@ export default class Epochs {
     world.sectors
       .filter((sector) =>
         this.phase === "land"
-          ? sector.owner === null
+          ? sector !== selected
           : sending === "army"
             ? world.canSend(selected, sector, PLAYER)
             : sending === "missile" && world.canStrike(player, sector)
@@ -1797,8 +1802,9 @@ export default class Epochs {
     const { selected, player } = this;
     const { x, y, width, row } = this.orders;
     const { owner, claim } = selected;
-    const words =
-      owner === null
+    const words = selected.crater
+      ? text("crater")
+      : owner === null
         ? text("empty_land")
         : player.ally === owner
           ? text("ally")
@@ -1808,7 +1814,13 @@ export default class Epochs {
       colour: owner === null ? COLOURS.muted : this.tribe(owner).light,
       limit: width,
     });
-    if (owner === null && claim > 0) {
+    if (player.ally !== null && owner === null && this.force) {
+      this.write(context, text("allies_settle"), x, y + row + 4, {
+        size: 18,
+        colour: COLOURS.muted,
+        limit: width,
+      });
+    } else if (owner === null && claim > 0) {
       this.write(context, text("claiming"), x, y + row + 4, {
         size: 18,
         colour: COLOURS.muted,

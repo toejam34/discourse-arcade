@@ -1,4 +1,11 @@
-import { CREW, LEADERS, listArms, NUCLEAR, SETTLERS } from "./world.js";
+import {
+  CREW,
+  DESIGNS,
+  LEADERS,
+  listArms,
+  NUCLEAR,
+  SETTLERS,
+} from "./world.js";
 
 // How a rival plays. He sees and does nothing that the player can't.
 export function think(world, rival) {
@@ -45,6 +52,7 @@ function giveJobs(world, rival, sector) {
     return;
   }
 
+  thinkAgain(world, sector);
   const make = chooseProduct(world, sector);
   const wanted = {
     research: sector.project ? men * 0.26 : 0,
@@ -60,6 +68,20 @@ function giveJobs(world, rival, sector) {
   mine(world, sector, men * 0.16 * character.mine);
   if (sector.epoch > world.startEpoch) {
     fillTurrets(world, sector, 2 + sector.epoch - world.startEpoch);
+  }
+}
+
+// Bins what can't be made any more because something has run out.
+function thinkAgain(world, sector) {
+  const spent = DESIGNS.map((kind) => ({
+    kind,
+    level: Math.max(...sector.designs[kind]),
+  })).find(
+    ({ kind, level }) =>
+      level >= world.startEpoch && world.lacks(sector, kind, level)
+  );
+  if (spent) {
+    world.bin(sector, spent.kind, spent.level);
   }
 }
 
@@ -151,6 +173,8 @@ function march(world, rival, sector) {
     .filter(
       (other) =>
         other.owner === null &&
+        rival.ally === null &&
+        world.canSend(sector, other) &&
         !other.sieges.length &&
         !world.marches.some(
           ({ owner, to }) => owner === rival.id && to === other
@@ -162,11 +186,29 @@ function march(world, rival, sector) {
     return;
   }
 
-  // The weakest sector that he can beat, and rather one that is close.
+  // To the rescue of a tower, or after an army that is still out there.
   const force = world.strength(sector.army, sector.arms) * 0.1;
+  const [raided] = world.sectors
+    .filter(
+      (other) =>
+        !world.areEnemies(other.owner, rival.id) &&
+        other.sieges.some(({ owner }) => world.areEnemies(owner, rival.id)) &&
+        world.canSend(sector, other) &&
+        force > world.resistance(other, rival.id) * 0.8
+    )
+    .sort(byDistance);
+  if (raided) {
+    world.send(sector, raided);
+    return;
+  }
+
+  // The weakest sector that he can beat, and rather one that is close.
   const boldness = 1.7 - Math.min(world.time / 320, 1.15);
   const [target] = world.sectors
-    .filter((other) => world.areEnemies(other.owner, rival.id))
+    .filter(
+      (other) =>
+        world.areEnemies(other.owner, rival.id) && world.canSend(sector, other)
+    )
     .map((other) => ({
       other,
       cost:
@@ -187,6 +229,7 @@ function leadArmy(world, rival, sector) {
   }
   const [home] = world
     .owned(rival.id)
+    .filter((own) => world.canSend(sector, own, rival.id))
     .sort((a, b) => world.distance(sector, a) - world.distance(sector, b));
   if (!home) {
     return;

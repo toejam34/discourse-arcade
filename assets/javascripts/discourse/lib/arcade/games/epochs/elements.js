@@ -1,5 +1,5 @@
 import { art } from "./art.js";
-import { ELEMENTS } from "./world.js";
+import { ELEMENTS } from "./recipes.js";
 
 // One picture for each, in the same order as the rules list them.
 const FRAME = 96;

@@ -1,3 +1,4 @@
+import { ELEMENTS, isSuited, makeRecipe } from "./recipes.js";
 import { think } from "./rivals.js";
 
 // The rules of Epochs, without anything about the screen. The player and the
@@ -29,25 +30,11 @@ const TOWER_TURRETS = 4;
 // Everything from this epoch on is too big to make by hand.
 export const FACTORY_FROM = 4;
 
-// What there is to find. Hands pick up the first ones, the second ones are in
-// an open pit from epoch 1, and the last ones are under a mine.
-export const ELEMENTS = {
-  wood: "surface",
-  rock: "surface",
-  bone: "surface",
-  slate: "surface",
-  sunstone: "open",
-  gloomite: "open",
-  bogwax: "open",
-  custardite: "open",
-  brassic: "deep",
-  wobblium: "deep",
-  grumblite: "deep",
-  fizzium: "deep",
-  lintium: "deep",
-  bafflegab: "deep",
-};
 const OPEN_FROM = 1;
+// Less of an element than this is as good as nothing.
+const LEAST = 8;
+// How many designs are made of two elements.
+const MIXED = 0.6;
 const PALETTES = [
   { surface: 3, open: 2, deep: 1 },
   { surface: 2, open: 2, deep: 2 },
@@ -58,7 +45,7 @@ export const NUCLEAR = 8;
 const LASER = 9;
 const FLYING = [6, 7, 9];
 // How many men it takes to use a weapon of each epoch.
-export const CREW = [1, 1, 1, 1, 3, 2, 1, 1, 0, 2];
+export const CREW = [1, 1, 1, 1, 2, 3, 2, 3, 0, 10];
 
 const COLUMNS = 4;
 const ROWS = 4;
@@ -93,7 +80,6 @@ const LONG_WAR = 480;
 const LONG_WAR_DOUBLES = 240;
 const RETREAT_LOSS = 0.2;
 
-export const NUKE_COST = 12;
 const NUKE_SECONDS = 4;
 // A tribe grows tired of an alliance after a while.
 const ALLIANCE_SECONDS = 150;
@@ -134,7 +120,7 @@ export function rivalsOn(island) {
 }
 
 export function sizeOf(island) {
-  return Math.min(4 + island, COLUMNS * ROWS);
+  return Math.min(1 + island, COLUMNS * ROWS);
 }
 
 // How strong one man is with the weapons of an epoch.
@@ -171,6 +157,18 @@ function shareOfArms(arms, share) {
   );
 }
 
+function flyingArms(arms) {
+  return Object.fromEntries(
+    Object.entries(arms).filter(([level]) => FLYING.includes(Number(level)))
+  );
+}
+
+function onFoot(arms) {
+  return Object.fromEntries(
+    Object.entries(arms).filter(([level]) => !FLYING.includes(Number(level)))
+  );
+}
+
 function total(numbers) {
   return Object.values(numbers).reduce((all, number) => all + number, 0);
 }
@@ -181,6 +179,10 @@ export class Sector {
   sieges = [];
   // Who builds a tower here, and how far it is.
   claim = 0;
+  // What everything is made of here.
+  recipes = {};
+  // Nobody can live here any more, or pass, after a missile.
+  crater = false;
 
   constructor(place, epoch) {
     Object.assign(this, place);
@@ -273,7 +275,7 @@ export default class World {
       thinkIn: 2 + this.random() * 2,
     }));
 
-    this.makeRecipes();
+    this.choosePalette();
     this.sectors = this.makeIsland(sizeOf(island));
     this.placePlayers();
   }
@@ -297,8 +299,8 @@ export default class World {
     return list[Math.floor(this.random() * list.length)];
   }
 
-  // Which elements this island has, and what everything is made of here.
-  makeRecipes() {
+  // Which elements there are on this island.
+  choosePalette() {
     const { startEpoch } = this;
     const palette = PALETTES[startEpoch < 1 ? 0 : startEpoch < 3 ? 1 : 2];
     this.palette = Object.entries(palette).flatMap(([source, count]) => {
@@ -310,41 +312,106 @@ export default class World {
         () => all.splice(Math.floor(this.random() * all.length), 1)[0]
       );
     });
+  }
 
-    this.recipes = {};
-    for (let level = startEpoch; level <= this.lastEpoch; level++) {
+  // What is left in a sector that can be reached by the time of a design.
+  usable(sector, level) {
+    const sources =
+      level < OPEN_FROM
+        ? ["surface"]
+        : level < BUILDINGS.mine.from || level === this.startEpoch
+          ? ["surface", "open"]
+          : ["surface", "open", "deep"];
+    return Object.keys(sector.elements).filter((name) => {
+      const { stock, ground } = sector.elements[name];
+      return sources.includes(ELEMENTS[name]) && stock + ground >= LEAST;
+    });
+  }
+
+  // Every sector makes its designs out of what it has.
+  devise(sector, kind, level) {
+    const names = this.usable(sector, level);
+    if (!names.length) {
+      return false;
+    }
+    // Men rather use what they have to dig for: there is more of it.
+    const weighed = names.flatMap((name) =>
+      Array(ELEMENTS[name] === "surface" ? 1 : 2).fill(name)
+    );
+    const now = JSON.stringify(sector.recipes[`${kind}-${level}`]);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const recipe = makeRecipe(weighed, kind, level, {
+        pick: (list) => this.pick(list),
+        mix: this.random() < MIXED,
+      });
+      if (JSON.stringify(recipe) !== now) {
+        sector.recipes[`${kind}-${level}`] = recipe;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  recipe(sector, kind, level) {
+    return sector.recipes[`${kind}-${level}`] ?? {};
+  }
+
+  isSuited(sector, kind, level) {
+    return isSuited(this.recipe(sector, kind, level), kind, level);
+  }
+
+  // If a sector will never have enough of something for a design.
+  lacks(sector, kind, level) {
+    const recipe = Object.entries(this.recipe(sector, kind, level));
+    return (
+      !recipe.length ||
+      recipe.some(([name, amount]) => {
+        const element = sector.elements[name];
+        return !element || element.stock + element.ground < amount;
+      })
+    );
+  }
+
+  // Plans that can't be carried out any more are drawn again.
+  revise(sector) {
+    for (let level = this.startEpoch; level <= this.lastEpoch; level++) {
       DESIGNS.forEach((kind) => {
-        // The first designs don't need a mine.
-        const sources =
-          level < OPEN_FROM
-            ? ["surface"]
-            : level < BUILDINGS.mine.from || level === startEpoch
-              ? ["surface", "open"]
-              : ["open", "deep", "deep"];
-        const from = this.palette.filter((name) =>
-          sources.includes(ELEMENTS[name])
-        );
-        const main = this.pick(from);
-        const other = this.pick(
-          this.palette.filter(
-            (name) =>
-              name !== main &&
-              (from.includes(name) || ELEMENTS[name] === "surface")
-          )
-        );
-        const later = level - startEpoch;
-        const much = { weapon: 1, defence: 2, shield: 3 }[kind];
-        const recipe =
-          kind === "weapon" && level === NUCLEAR
-            ? { [main]: NUKE_COST, [other]: NUKE_COST / 2 }
-            : { [main]: much + Math.ceil(later / 2), [other]: 1 };
-        this.recipes[`${kind}-${level}`] = recipe;
+        if (
+          !this.isDesigned(sector, kind, level) &&
+          this.lacks(sector, kind, level)
+        ) {
+          this.devise(sector, kind, level);
+        }
       });
     }
   }
 
-  recipe(kind, level) {
-    return this.recipes[`${kind}-${level}`] ?? {};
+  // Bins a finished design, to make it again out of something else.
+  bin(sector, kind, level) {
+    const key = `${kind}-${level}`;
+    const before = sector.recipes[key];
+    if (
+      !this.isDesigned(sector, kind, level) ||
+      !this.devise(sector, kind, level)
+    ) {
+      return false;
+    }
+    const { product } = sector;
+    if (product?.kind === kind && product.level === level) {
+      // What it was being made of goes back first.
+      const next = sector.recipes[key];
+      sector.recipes[key] = before;
+      this.order(sector, kind, level, -Infinity);
+      sector.recipes[key] = next;
+    }
+    sector.designs[kind] = sector.designs[kind].filter(
+      (other) => other !== level
+    );
+    delete sector.progress[key];
+    if (!this.design(sector, kind, level)) {
+      this.chooseProject(sector);
+    }
+    return true;
   }
 
   makeIsland(size) {
@@ -369,6 +436,7 @@ export default class World {
     const sectors = chosen.map((cell, id) => {
       const sector = new Sector({ ...cell, id }, this.startEpoch);
       sector.elements = this.finale ? {} : this.makeElements();
+      this.revise(sector);
       return sector;
     });
     sectors.forEach((sector) => {
@@ -377,18 +445,20 @@ export default class World {
     return sectors;
   }
 
-  // Not everything is found everywhere, so not everything can be designed
-  // everywhere. But no sector is a dead end.
+  // Not everything is found everywhere. But there is always something for every
+  // stage: by hand, in a pit and in a mine.
   makeElements() {
     const names = this.palette.filter(() => this.random() < 0.68);
-    for (let level = this.startEpoch; level <= this.lastEpoch; level++) {
-      const lacking = DESIGNS.map((kind) =>
-        Object.keys(this.recipe(kind, level)).filter(
-          (name) => !names.includes(name)
-        )
-      ).sort((a, b) => a.length - b.length);
-      names.push(...lacking[0], ...lacking[1]);
-    }
+    ["surface", "surface", "open", "deep"].forEach((source) => {
+      const found = names.filter((name) => ELEMENTS[name] === source).length;
+      const least = source === "surface" ? 2 : 1;
+      const more = this.palette.filter(
+        (name) => ELEMENTS[name] === source && !names.includes(name)
+      );
+      if (found < least && more.length) {
+        names.push(this.pick(more));
+      }
+    });
     const found = this.palette.filter((name) => names.includes(name));
     return Object.fromEntries(
       found.map((name) => {
@@ -431,15 +501,17 @@ export default class World {
     return this.sectors.filter(({ owner }) => owner === id);
   }
 
-  // The player may choose where to land, as long as nobody else lives there,
-  // and with how many men.
+  // The player may choose where to land, and with how many men. A rival who was
+  // to start there takes the other place.
   land(sector, men = this.startMen) {
     const [home] = this.owned(PLAYER);
-    if (sector.owner !== null && sector !== home) {
-      return false;
-    }
+    const { owner, idle } = sector;
     home.owner = null;
     home.clear(this.startEpoch);
+    if (owner !== null && owner !== PLAYER) {
+      sector.clear(this.startEpoch);
+      this.settle(home, owner, idle);
+    }
     this.settle(sector, PLAYER, men);
     return true;
   }
@@ -472,8 +544,13 @@ export default class World {
     return 60 + 14 * (epoch - this.startEpoch) + this.startEpoch * 8;
   }
 
-  designCost(kind, level) {
-    return DESIGN_COST * EFFORT[kind] * HARDER ** (level - this.startEpoch);
+  designCost(sector, kind, level) {
+    return (
+      DESIGN_COST *
+      EFFORT[kind] *
+      HARDER ** (level - this.startEpoch) *
+      (this.isSuited(sector, kind, level) ? 0.5 : 1)
+    );
   }
 
   isDesigned(sector, kind, level) {
@@ -532,19 +609,21 @@ export default class World {
 
   // If there are enough elements in stock for so many of a thing.
   canAfford(sector, kind, level, count = 1) {
-    return Object.entries(this.recipe(kind, level)).every(
+    return Object.entries(this.recipe(sector, kind, level)).every(
       ([name, amount]) =>
         (sector.elements[name]?.stock ?? 0) >= amount * count - 0.001
     );
   }
 
   pay(sector, kind, level, count = 1) {
-    Object.entries(this.recipe(kind, level)).forEach(([name, amount]) => {
-      const element = sector.elements[name];
-      if (element) {
-        element.stock = Math.max(element.stock - amount * count, 0);
+    Object.entries(this.recipe(sector, kind, level)).forEach(
+      ([name, amount]) => {
+        const element = sector.elements[name];
+        if (element) {
+          element.stock = Math.max(element.stock - amount * count, 0);
+        }
       }
-    });
+    );
   }
 
   // What stands in the way of a design in a sector: "done", "epoch" if it is too
@@ -557,13 +636,7 @@ export default class World {
     if (level > sector.epoch) {
       return "epoch";
     }
-    const lacking = Object.entries(this.recipe(kind, level)).some(
-      ([name, amount]) => {
-        const element = sector.elements[name];
-        return !element || element.stock + element.ground < amount;
-      }
-    );
-    if (lacking) {
+    if (this.lacks(sector, kind, level)) {
       return "missing";
     }
     if (level >= BUILDINGS.lab.from && !this.has(sector, "lab")) {
@@ -598,8 +671,9 @@ export default class World {
       return 0;
     }
     return Math.min(
-      ...Object.entries(this.recipe(kind, level)).map(([name, amount]) =>
-        Math.floor((sector.elements[name]?.stock ?? 0) / amount + 0.001)
+      ...Object.entries(this.recipe(sector, kind, level)).map(
+        ([name, amount]) =>
+          Math.floor((sector.elements[name]?.stock ?? 0) / amount + 0.001)
       )
     );
   }
@@ -625,11 +699,13 @@ export default class World {
       sector.made[key] = (sector.made[key] ?? 0) + count;
       return;
     }
-    Object.entries(this.recipe(kind, level)).forEach(([name, amount]) => {
-      if (sector.elements[name]) {
-        sector.elements[name].stock += amount * count;
+    Object.entries(this.recipe(sector, kind, level)).forEach(
+      ([name, amount]) => {
+        if (sector.elements[name]) {
+          sector.elements[name].stock += amount * count;
+        }
       }
-    });
+    );
   }
 
   // The weapons that can be handed out here, besides the missile.
@@ -682,9 +758,37 @@ export default class World {
       : sector.sieges.find((siege) => siege.owner === owner);
   }
 
-  // An army can go to any other sector of the island.
+  // Where men on foot can go: over land that is empty, their own or an ally's.
+  // They can attack whoever is in the way, but not pass. From where they stand
+  // they can leave on every side.
+  reach(sector, owner) {
+    const reached = new Set([sector]);
+    reached.forEach((from) => {
+      const open =
+        from === sector ||
+        from.owner === owner ||
+        this.areAllies(from.owner, owner) ||
+        (from.owner === null &&
+          !from.sieges.some((siege) => this.areEnemies(siege.owner, owner)));
+      if (open) {
+        from.neighbours
+          .filter(({ crater }) => !crater)
+          .forEach((next) => reached.add(next));
+      }
+    });
+    return reached;
+  }
+
+  // Aircraft go anywhere.
   canSend(sector, target, owner = sector.owner) {
-    return sector !== target && (this.forceIn(sector, owner)?.men ?? 0) >= 1;
+    const force = this.forceIn(sector, owner);
+    return (
+      sector !== target &&
+      !target.crater &&
+      (force?.men ?? 0) >= 1 &&
+      (this.reach(sector, owner).has(target) ||
+        armedMen(flyingArms(force.arms)) >= 1)
+    );
   }
 
   // Where a missile stands ready.
@@ -700,7 +804,9 @@ export default class World {
 
   canStrike(player, target) {
     return (
-      target.owner !== player.id && !this.areAllies(player.id, target.owner)
+      !target.crater &&
+      target.owner !== player.id &&
+      !this.areAllies(player.id, target.owner)
     );
   }
 
@@ -728,13 +834,18 @@ export default class World {
   // --- what can be done ---
 
   // Moves men between being idle and a job. A negative count takes them off.
+  // One man always stays in the tower.
+  spare({ idle }) {
+    return Math.max(Math.floor(idle) - 1, 0);
+  }
+
   assign(sector, job, count) {
     if (count > 0 && !this.canDo(sector, job)) {
       return 0;
     }
     const moved =
       count > 0
-        ? Math.min(count, Math.floor(sector.idle))
+        ? Math.min(count, this.spare(sector))
         : -Math.min(-count, sector[job]);
     sector.idle -= moved;
     sector[job] += moved;
@@ -748,9 +859,7 @@ export default class World {
     }
     const now = sector.miners[name] ?? 0;
     const moved =
-      count > 0
-        ? Math.min(count, Math.floor(sector.idle))
-        : -Math.min(-count, now);
+      count > 0 ? Math.min(count, this.spare(sector)) : -Math.min(-count, now);
     sector.idle -= moved;
     sector.miners[name] = now + moved;
     return moved;
@@ -763,7 +872,11 @@ export default class World {
     if (count > 0) {
       const stock =
         level < 0 ? Infinity : this.available(sector, "weapon", level);
-      const many = Math.min(count, stock, Math.floor(sector.idle / crew));
+      const many = Math.min(
+        count,
+        stock,
+        Math.floor(this.spare(sector) / crew)
+      );
       if (many <= 0 || level === NUCLEAR) {
         return 0;
       }
@@ -839,7 +952,7 @@ export default class World {
     if (
       !name ||
       this.available(sector, "defence", level) < 1 ||
-      (manned && sector.idle < 1)
+      (manned && this.spare(sector) < 1)
     ) {
       return 0;
     }
@@ -894,6 +1007,7 @@ export default class World {
   // The least advanced design comes first. If there is nothing left to design,
   // the researchers stop.
   chooseProject(sector) {
+    this.revise(sector);
     const open = this.openDesigns(sector);
     const { first } = LEADERS[this.players[sector.owner].leader];
     const own =
@@ -933,7 +1047,25 @@ export default class World {
     }
     let { men, arms } = this.forceIn(sector, owner);
     const { epoch } = this.forceIn(sector, owner);
-    if (sector.owner === owner) {
+    // Without a way over land, only the aircraft leave.
+    if (!this.reach(sector, owner).has(target)) {
+      const all = { men, arms };
+      arms = flyingArms(arms);
+      men = armedMen(arms);
+      const stay = { men: all.men - men, arms: onFoot(all.arms) };
+      if (sector.owner === owner) {
+        sector.army = stay.men;
+        sector.arms = stay.arms;
+      } else {
+        const force = this.forceIn(sector, owner);
+        Object.assign(force, stay);
+        sector.sieges = sector.sieges.filter((siege) => siege.men > 0.5);
+        if (this.isContested(sector) && target.owner !== owner) {
+          men *= 1 - RETREAT_LOSS;
+          arms = shareOfArms(arms, 1 - RETREAT_LOSS);
+        }
+      }
+    } else if (sector.owner === owner) {
       sector.army = 0;
       sector.arms = {};
     } else {
@@ -944,10 +1076,7 @@ export default class World {
       }
       sector.sieges = sector.sieges.filter((siege) => siege.owner !== owner);
     }
-    const flying = armedMen(
-      Object.fromEntries(FLYING.map((level) => [level, arms[level] ?? 0]))
-    );
-    const flies = flying >= men / 2;
+    const flies = armedMen(flyingArms(arms)) >= men / 2;
     this.marches.push({
       owner,
       men,
@@ -1231,9 +1360,11 @@ export default class World {
   // The elements of something that was begun and not finished.
   giveUp(sector) {
     const { kind, level } = sector.product;
-    Object.entries(this.recipe(kind, level)).forEach(([name, amount]) => {
-      sector.elements[name].stock += amount;
-    });
+    Object.entries(this.recipe(sector, kind, level)).forEach(
+      ([name, amount]) => {
+        sector.elements[name].stock += amount;
+      }
+    );
   }
 
   research(sector, time) {
@@ -1245,7 +1376,7 @@ export default class World {
     const { kind, level } = sector.project;
     const key = `${kind}-${level}`;
     sector.progress[key] = (sector.progress[key] ?? 0) + sector.research * time;
-    if (sector.progress[key] >= this.designCost(kind, level)) {
+    if (sector.progress[key] >= this.designCost(sector, kind, level)) {
       this.finishDesign(sector, kind, level);
     }
   }
@@ -1316,7 +1447,15 @@ export default class World {
     arrived.forEach((march) => this.arrive(march));
   }
 
-  arrive({ owner, men, arms, epoch, to }) {
+  arrive(march) {
+    const { owner, men, arms, epoch, from, to } = march;
+    // There is nothing left to go to, so they turn round.
+    if (to.crater) {
+      if (!from.crater) {
+        this.marches.push({ ...march, from: to, to: from, progress: 0 });
+      }
+      return;
+    }
     if (to.owner === owner) {
       to.army += men;
       to.arms = addArms(to.arms, arms);
@@ -1368,6 +1507,7 @@ export default class World {
     to.struckAt = this.time;
     to.sieges = [];
     this.abandon(to);
+    to.crater = true;
     this.onEvent(victim === PLAYER ? "nuked" : "struck");
     if (answers && from.owner !== null && from.owner !== victim) {
       this.fly(victim, to, from);
@@ -1536,7 +1676,11 @@ export default class World {
     }
 
     const { built, health } = sector;
-    const defectors = Math.floor(sector.make + sector.mine);
+    const defectors = Math.floor(
+      sector.make +
+        sector.mine +
+        (this.has(sector, "lab") ? sector.research : 0)
+    );
     this.abandon(sector);
     // What still stands belongs to whoever takes the sector.
     sector.built = built;
@@ -1558,11 +1702,14 @@ export default class World {
     if (sector.owner !== null || !sieges.length) {
       return;
     }
-    // Allies can't settle where the other one stands.
+    // Whoever has an ally can't settle anywhere until he breaks with him.
     if (sieges.length > 1) {
       return;
     }
     const [force] = sieges;
+    if (this.players[force.owner].ally !== null) {
+      return;
+    }
     if (sector.claimant !== force.owner) {
       sector.claimant = force.owner;
       sector.claim =
