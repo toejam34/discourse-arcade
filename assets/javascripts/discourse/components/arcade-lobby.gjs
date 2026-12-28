@@ -24,23 +24,33 @@ const ArcadeLobby = <template>
             <span class="arcade-card__art --{{game.key}}">
               {{dIcon "gamepad"}}
             </span>
-            <span class="arcade-card__body">
+            <div class="arcade-card__body">
               <span class="arcade-card__name">{{gameName game.key}}</span>
               <span class="arcade-card__description">
                 {{gameDescription game.key}}
               </span>
-              <span class="arcade-card__champion">
-                {{#if game.champion}}
-                  {{dIcon "crown"}}
-                  {{dAvatar game.champion.user imageSize="tiny"}}
-                  <span class="arcade-card__champion-name">
-                    {{game.champion.user.username}}
-                  </span>
-                  <strong>{{formatScore game.champion.score}}</strong>
-                {{else}}
-                  {{i18n "arcade.no_champion"}}
-                {{/if}}
-              </span>
+              {{#if game.scores}}
+                <span class="arcade-card__top">
+                  {{dIcon "trophy"}}
+                  {{i18n "arcade.top_ten"}}
+                </span>
+                <ol class="arcade-card__scores">
+                  {{#each game.scores key="position" as |entry|}}
+                    <li class="arcade-card__score">
+                      <span
+                        class="arcade-card__position"
+                      >{{entry.position}}</span>
+                      {{dAvatar entry.user imageSize="tiny"}}
+                      <span class="arcade-card__player">
+                        {{entry.user.username}}
+                      </span>
+                      <strong>{{formatScore entry.score}}</strong>
+                    </li>
+                  {{/each}}
+                </ol>
+              {{else}}
+                <span>{{i18n "arcade.no_champion"}}</span>
+              {{/if}}
               {{#if game.me}}
                 <span class="arcade-card__me">
                   {{i18n
@@ -50,7 +60,7 @@ const ArcadeLobby = <template>
                   }}
                 </span>
               {{/if}}
-            </span>
+            </div>
           </LinkTo>
         </li>
       {{/each}}

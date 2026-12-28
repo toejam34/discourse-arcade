@@ -15,6 +15,8 @@ import { stageName, stagesName } from "../lib/arcade/registry.js";
 
 const PERIODS = ["all", "month", "week"];
 
+const PLACES = 10;
+
 export default class ArcadeScoreboard extends Component {
   @service currentUser;
   @service dialog;
@@ -59,6 +61,12 @@ export default class ArcadeScoreboard extends Component {
       ...entry,
       isMe: entry.user.id === this.currentUser.id,
     }));
+    if (!rows.length) {
+      return rows;
+    }
+    while (rows.length < PLACES) {
+      rows.push({ position: rows.length + 1 });
+    }
 
     // Members outside the top scores still see where they stand.
     if (me && !rows.some(({ isMe }) => isMe)) {
@@ -88,7 +96,7 @@ export default class ArcadeScoreboard extends Component {
 
   <template>
     <aside aria-busy={{if @loading "true"}} class="arcade-scoreboard">
-      <h2>{{dIcon "trophy"}} {{i18n "arcade.scoreboard"}}</h2>
+      <h2>{{dIcon "trophy"}} {{i18n "arcade.top_ten"}}</h2>
 
       {{#if @board.game.stages}}
         <div class="arcade-scoreboard__views">
@@ -163,34 +171,39 @@ export default class ArcadeScoreboard extends Component {
         </ol>
       {{else if this.rows}}
         <ol class="arcade-scoreboard__rows">
-          {{#each this.rows key="user.id" as |row|}}
+          {{#each this.rows key="position" as |row|}}
             <li
               class={{concat
                 "arcade-scoreboard__row"
                 (if row.isMe " --me")
                 (if row.isApart " --apart")
+                (unless row.user " --free")
               }}
               data-position={{row.position}}
             >
               <span class="arcade-scoreboard__position">{{row.position}}</span>
-              <a
-                class="arcade-scoreboard__user"
-                data-user-card={{row.user.username}}
-                href={{userPath row.user.username}}
-              >
-                {{dAvatar row.user imageSize="small"}}
-                <span>{{row.user.username}}</span>
-              </a>
-              <span class="arcade-scoreboard__score">
-                {{formatScore row.score}}
-              </span>
-              {{#if @board.can_remove_scores}}
-                <DButton
-                  class="btn-flat btn-small arcade-scoreboard__remove"
-                  @action={{fn this.remove row.user}}
-                  @icon="trash-can"
-                  @title="arcade.remove_scores"
-                />
+              {{#if row.user}}
+                <a
+                  class="arcade-scoreboard__user"
+                  data-user-card={{row.user.username}}
+                  href={{userPath row.user.username}}
+                >
+                  {{dAvatar row.user imageSize="small"}}
+                  <span>{{row.user.username}}</span>
+                </a>
+                <span class="arcade-scoreboard__score">
+                  {{formatScore row.score}}
+                </span>
+                {{#if @board.can_remove_scores}}
+                  <DButton
+                    class="btn-flat btn-small arcade-scoreboard__remove"
+                    @action={{fn this.remove row.user}}
+                    @icon="trash-can"
+                    @title="arcade.remove_scores"
+                  />
+                {{/if}}
+              {{else}}
+                <span>{{i18n "arcade.free_place"}}</span>
               {{/if}}
             </li>
           {{/each}}

@@ -28,10 +28,11 @@ describe "Arcade" do
     sign_in(user)
     visit("/")
     find(".sidebar-section-link[data-link-name='arcade']").click
-    expect(page).to have_css(".arcade-card__champion", text: rival.username)
+    expect(page).to have_css(".arcade-card__score", text: rival.username)
 
     find(".arcade-card[data-game='rocks']").click
     expect(page).to have_css(".arcade-scoreboard__row", text: "1,230")
+    expect(page).to have_css(".arcade-scoreboard__row.--free", count: 9)
 
     find(".arcade-player__play").click
     expect(page).to have_css(".arcade-player[data-phase='playing']")

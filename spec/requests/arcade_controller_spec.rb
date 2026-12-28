@@ -96,6 +96,10 @@ describe DiscourseArcade::ArcadeController do
       get "/arcade/api/games/#{game.key}.json"
       expect(response.parsed_body["me"]["score"]).to eq(4_200)
       expect(response.parsed_body["scores"].first["user"]["username"]).to eq(user.username)
+
+      get "/arcade/api/games.json"
+      listed = response.parsed_body["games"].find { |item| item["key"] == game.key }
+      expect(listed["scores"].map { |entry| entry["score"] }).to eq([4_200])
     end
 
     it "only calls a better score a personal best" do

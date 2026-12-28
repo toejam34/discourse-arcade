@@ -34,6 +34,13 @@ describe DiscourseArcade::Scoreboard do
     expect(standings).to eq([[1, second, 500], [2, first, 300], [3, third, 200]])
   end
 
+  it "is a top 10" do
+    11.times { |i| add_score(Fabricate(:user), 100 + i) }
+
+    expect(standings.map(&:first)).to eq((1..10).to_a)
+    expect(standings.map(&:last)).to eq(110.downto(101).to_a)
+  end
+
   it "puts whoever reached a score first above others who equal it" do
     add_score(first, 100, at: 1.hour.ago)
     add_score(second, 100, at: 2.hours.ago)

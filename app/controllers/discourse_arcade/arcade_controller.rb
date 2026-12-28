@@ -147,7 +147,7 @@ module DiscourseArcade
       board = Scoreboard.new(game)
       {
         key: game.key,
-        champion: entry_json(board.top(1).first),
+        scores: board.top.map { |entry| entry_json(entry) },
         me: entry_json(board.for_user(current_user)),
       }
     end

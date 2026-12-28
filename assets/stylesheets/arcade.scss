@@ -51,19 +51,19 @@
     font-size: 3em;
 
     &.--rocks {
-      background-image: url("/plugins/discourse-arcade/images/rocks.webp?v=0.18.0");
+      background-image: url("/plugins/discourse-arcade/images/rocks.webp?v=0.19.0");
     }
 
     &.--defence {
-      background-image: url("/plugins/discourse-arcade/images/defence.webp?v=0.18.0");
+      background-image: url("/plugins/discourse-arcade/images/defence.webp?v=0.19.0");
     }
 
     &.--epochs {
-      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.18.0");
+      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.19.0");
     }
 
     &.--breakers {
-      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.18.0");
+      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.19.0");
     }
 
     &.--breakers,
@@ -95,23 +95,48 @@
     color: var(--primary-high);
   }
 
-  &__champion {
-    display: flex;
-    align-items: center;
-    gap: 0.4em;
-    min-width: 0;
-    margin-top: auto;
-    padding-top: 0.4em;
+  &__top {
+    margin-top: 0.4em;
+    font-weight: bold;
 
-    .d-icon-crown {
+    .d-icon {
       color: #ffd400;
     }
   }
 
-  &__champion-name {
+  &__scores {
+    margin: 0;
+    list-style: none;
+  }
+
+  &__score {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    padding: 0.2em 0;
+
+    strong {
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  &__position {
+    flex: 0 0 1.5em;
+    color: var(--primary-high);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  &__player {
+    flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  &__me {
+    margin-top: auto;
+    padding-top: 0.4em;
   }
 }
 
@@ -478,6 +503,10 @@ html.arcade-full-screen {
 
     &.--apart {
       margin-top: 0.75em;
+    }
+
+    &.--free {
+      color: var(--primary-medium);
     }
   }
 

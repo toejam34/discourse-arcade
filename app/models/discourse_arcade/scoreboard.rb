@@ -5,7 +5,7 @@ module DiscourseArcade
   # period.
   class Scoreboard
     PERIODS = %w[all month week].freeze
-    LIMIT = 20
+    LIMIT = 10
 
     Entry = Data.define(:position, :play_id, :score, :finished_at, :user)
 
