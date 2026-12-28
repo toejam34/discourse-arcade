@@ -130,7 +130,7 @@ en:
                   "0": "This isn't over!"
                   "1": "You'll smell smoke again!"
               maximus:
-                name: "Mart"
+                name: "Adey"
                 about: "Builds strong towers"
                 cry:
                   "0": "Victory will be mine!"
@@ -153,7 +153,7 @@ en:
                   "0": "Impossible! I had a statue ordered!"
                   "1": "The empire will remember this!"
               jinx:
-                name: "Adey"
+                name: "Mart"
                 about: "Nobody knows"
                 cry:
                   "0": "Let's have some fun!"
