@@ -637,7 +637,7 @@ export default class Scene {
       fade.addColorStop(0, "rgb(21 18 15 / 0%)");
       fade.addColorStop(1, "rgb(21 18 15 / 100%)");
       context.fillStyle = fade;
-      context.fillRect(0, 0, area.width + 1, area.height + 1);
+      context.fillRect(0, 0, view.width, view.height);
     }
 
     this.write(context, text("garage"), {
