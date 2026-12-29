@@ -6,6 +6,11 @@ const MOST_OF_A_KIND = 4;
 const VOLUME = 1.5;
 const VARIATION = 0.05;
 const SILENCE = 0.004;
+// A hum repeats one second of its recording, and stops soon after it was last
+// asked for.
+const HUM_FROM = 0.2;
+const HUM_SECONDS = 1;
+const HUM_LASTS = 0.12;
 
 // Some browsers put a short silence before an MP3, which would sound late.
 function startOf(buffer) {
@@ -21,6 +26,7 @@ export default class Effects {
   #buffers = new Map();
   #playing = [];
   #lastAt = new Map();
+  #hums = new Map();
 
   constructor(context, load) {
     this.#context = context;
@@ -113,7 +119,41 @@ export default class Effects {
     source.start(now + delay, start);
   }
 
+  // A sound that goes on for as long as this is called again and again, like an
+  // engine. So it also stops when a game is paused. `key` tells hums with the
+  // same recording apart.
+  hum(address, { key = address, volume = 1, rate = 1, side = 0 } = {}) {
+    const { buffer, start } = this.prepare(address);
+    if (!buffer) {
+      return;
+    }
+    const now = this.#context.currentTime;
+    if (!this.#hums.has(key)) {
+      const source = this.#context.createBufferSource();
+      Object.assign(source, {
+        buffer,
+        loop: true,
+        loopStart: start + HUM_FROM,
+        loopEnd: start + HUM_FROM + HUM_SECONDS,
+      });
+      const gain = this.#context.createGain();
+      gain.gain.value = 0;
+      const panner = this.#context.createStereoPanner();
+      source.connect(gain).connect(panner).connect(this.#output);
+      source.start(now, start + HUM_FROM);
+      this.#hums.set(key, { source, gain: gain.gain, panner });
+    }
+    const { source, gain, panner } = this.#hums.get(key);
+    source.playbackRate.setTargetAtTime(rate, now, 0.04);
+    panner.pan.value = Math.max(-1, Math.min(1, side));
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(volume, now, 0.04);
+    gain.setTargetAtTime(0, now + HUM_LASTS, 0.05);
+  }
+
   stop() {
     this.#playing.forEach(({ source }) => source.stop());
+    this.#hums.forEach(({ source }) => source.stop());
+    this.#hums.clear();
   }
 }

@@ -51,22 +51,27 @@
     font-size: 3em;
 
     &.--rocks {
-      background-image: url("/plugins/discourse-arcade/images/rocks.webp?v=0.21.0");
+      background-image: url("/plugins/discourse-arcade/images/rocks.webp?v=0.22.0");
     }
 
     &.--defence {
-      background-image: url("/plugins/discourse-arcade/images/defence.webp?v=0.21.0");
+      background-image: url("/plugins/discourse-arcade/images/defence.webp?v=0.22.0");
     }
 
     &.--epochs {
-      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.21.0");
+      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.22.0");
     }
 
     &.--breakers {
-      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.21.0");
+      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.22.0");
+    }
+
+    &.--mudlarks {
+      background-image: url("/plugins/discourse-arcade/images/mudlarks.webp?v=0.22.0");
     }
 
     &.--breakers,
+    &.--mudlarks,
     &.--rocks,
     &.--defence,
     &.--epochs {
@@ -334,6 +339,7 @@
 // Fills the screen, or the window where the browser has no full screen.
 .arcade-player.--full-screen {
   position: fixed;
+
   // A page that is zoomed in is undone here, see undoZoom in lib/arcade/fit.js.
   inset: var(--arcade-top, 0) auto auto var(--arcade-left, 0);
   transform: scale(var(--arcade-scale, 1));
@@ -384,7 +390,7 @@
   }
 
   // The same condition is in lib/arcade/fit.js.
-  @media (orientation: landscape) and (max-height: 560px) {
+  @media (orientation: landscape) and (height <= 560px) {
     display: grid;
     grid-template-columns: 7.7em minmax(0, 1fr) auto;
     grid-template-rows: minmax(0, 1fr);

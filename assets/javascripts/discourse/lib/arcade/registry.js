@@ -7,6 +7,7 @@ const LOADERS = {
   defence: () => import("./games/defence.js"),
   epochs: () => import("./games/epochs.js"),
   breakers: () => import("./games/breakers.js"),
+  mudlarks: () => import("./games/mudlarks.js"),
 };
 
 export async function loadGame(key) {

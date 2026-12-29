@@ -59,6 +59,8 @@ en:
         jump: "Jump to a random place"
         dive: "Dive under everything"
         zap: "Zap everything on the screen"
+        gas: "Accelerate"
+        nitro: "Nitro"
       games:
         rocks:
           name: "Rocks"
@@ -676,3 +678,129 @@ en:
               lure: "Crystals are worth a quarter more."
               thorns: "Ramming hurts them more than you."
               drag: "Their shots crawl. Yours don't."
+        mudlarks:
+          name: "Mudlarks"
+          description: "Four trucks, eight filthy tracks and one bottle of nitro too few. Win the prize money, spend it in the garage and stay off the back of the field."
+          controls: "Steer with left and right or A and D, up or W for the throttle, down or S to brake, space for nitro. Four laps a race. Come last and you lose a truck. In the garage: tap something twice to buy it, or use the arrows and space, and enter to leave. P to pause."
+          stages: "Tracks"
+          stage_names:
+            "1": "Slate Quarry"
+            "2": "Cockle Bay"
+            "3": "Muckle Farm"
+            "4": "The Black Pines"
+            "5": "Red Gulch"
+            "6": "Frostbite Pass"
+            "7": "The Scrapyard"
+            "8": "Hellmouth"
+          ui:
+            you: "You"
+            drivers:
+              you: "You"
+              bev: "Bev Gritt"
+              colonel: "Col. Sump"
+              kev: "Kev Clutch"
+            places:
+              "1": "1st"
+              "2": "2nd"
+              "3": "3rd"
+              "4": "4th"
+            finish:
+              "1": "You win!"
+              "2": "Second place"
+              "3": "Third place"
+              "4": "Dead last"
+            round: "Round %{round} · Season %{season}"
+            laps: "%{laps} laps"
+            backwards: "%{laps} laps, the wrong way round"
+            lap: "Lap %{lap}/%{laps}"
+            home: "Home"
+            spares: "Spare trucks: %{count}"
+            won: "Won: %{amount}"
+            bank: "In the bank: %{amount}"
+            earned:
+              prize: "Prize money"
+              found: "Found in the mud"
+              time: "Time bonus"
+              fastest: "Fastest lap"
+            truck_lost: "That truck is scrap. Spares left: %{count}. Same track again!"
+            no_trucks: "That was your last truck."
+            new_spare: "Season done! You earned a spare truck (%{count})"
+            carry_on: "Press space or tap to carry on"
+            garage: "The garage"
+            full: "Top of the range"
+            on_board: "%{count} on board"
+            next: "Race: %{track}"
+            parts:
+              tyres: "Tyres"
+              shocks: "Shocks"
+              engine: "Engine"
+              turbo: "Turbo"
+              bars: "Bull bars"
+              nitro: "Nitro"
+            about:
+              tyres: "Slide less, turn more"
+              shocks: "Keep your speed over bumps"
+              engine: "Pull away faster"
+              turbo: "A higher top speed"
+              bars: "Shove, and don't be shoved"
+              nitro: "One bottle, one big push"
+            says:
+              track:
+                "1": "The slate quarry. Mind the edges, they bite."
+                "2": "Cockle Bay. The tide is out. Mostly."
+                "3": "Muckle Farm. That is not all mud."
+                "4": "The Black Pines. Trees don't move, so you'll have to."
+                "5": "Red Gulch. Up, down, and up again."
+                "6": "Frostbite Pass. Brakes are only a suggestion."
+                "7": "The scrapyard. Try not to stay there."
+                "8": "Hellmouth. It's warm, and it isn't the weather."
+              go:
+                "0": "Go, go, go!"
+                "1": "And they're off!"
+                "2": "Go on then, floor it!"
+              last_lap:
+                "0": "Final lap!"
+                "1": "Last lap! Everything you've got!"
+                "2": "One more time round!"
+              lead:
+                "0": "You've taken the lead!"
+                "1": "Out in front! Don't look back!"
+                "2": "That's the lead! Now keep it!"
+              fallen:
+                "0": "You're at the back! Get moving!"
+                "1": "Last place. The view is mostly mud."
+              crash:
+                "0": "Ooh, that'll need a hammer."
+                "1": "That wall was there last time, too."
+                "2": "Paint is overrated anyway."
+              flight:
+                "0": "Look at that! Pure air!"
+                "1": "That truck thinks it's a plane!"
+              first:
+                "0": "First place! What a drive!"
+                "1": "You've won it! Get the kettle on!"
+                "2": "First past the flag! Beautiful!"
+              second:
+                "0": "Second place! So close!"
+                "1": "Second! There's good money in that."
+              third:
+                "0": "Third place. Still on the podium."
+                "1": "Third! It all counts."
+              last:
+                "0": "Dead last. That one goes to the crusher."
+                "1": "Fourth out of four. Fetch the spare truck."
+              garage:
+                "0": "Right then. What are we breaking today?"
+                "1": "Don't worry about the noise. It's meant to do that."
+                "2": "Money on the bench, please."
+              bought:
+                "0": "Lovely. I'll hit it until it fits."
+                "1": "Good choice. Mind your fingers."
+              poor:
+                "0": "Not with that wallet, mate."
+                "1": "Come back when you've won something."
+              season:
+                "0": "The season is done! Now we do it all backwards!"
+              over:
+                "0": "That was the last truck. Off you walk."
+                "1": "No more trucks. There's always the bus."

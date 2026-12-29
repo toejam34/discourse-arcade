@@ -25,6 +25,12 @@ Ooma's outpost, twice in every level. Most of them also drift by during play.
 Every half of a level ends with a large guardian that can only be hurt in its
 weak spots. The ground also rolls back, if you fly to the bottom and keep going.
 
+The fifth is **Mudlarks**, a race of four trucks on tracks that each fit on one
+screen, like the off-road cabinets of around 1990. Slide through the mud, fly off the
+bumps and fire off nitro. Prize money buys tyres, shocks, engines and turbos in the
+garage between the races. Coming last costs a truck. After eight tracks the season
+starts again, the other way round and against faster rivals.
+
 Every game has its own drum and bass soundtrack, which players can turn off
 separately from the other sounds.
 
@@ -133,10 +139,17 @@ in `recipes.js`. The minerals and most rules follow the manual of Mega-Lo-Mania;
 what designs cost, and what they are best made of, was checked against
 [Gigalomania](https://github.com/rhunter/gigalomania), an open source remake.
 
-The sound effects are in `public/audio/rocks`, `defence`, `epochs-sounds` and
-`breakers`. They were made from oscillators and noise, without samples. Each game
+The tracks of Mudlarks are plain geometry in `lib/arcade/games/mudlarks/tracks.js`. The
+pictures of the landscapes were rendered from those same numbers, once for a wide
+screen and once for a tall one. So a road or a bump that is moved needs a new render.
+Its commentator and mechanic are in `public/audio/mudlarks-voices`, also made with
+Kokoro.
+
+The sound effects are in `public/audio/rocks`, `defence`, `epochs-sounds`,
+`breakers` and `mudlarks`. They were made from oscillators and noise, without samples. Each game
 lists its own in a `SoundSet`, with the number of recordings of each, so that
-something heard over and over varies. `play(sound, name, options)` plays one.
+something heard over and over varies. `play(sound, name, options)` plays one, and
+`hum(sound, name, options)` keeps one going for as long as it is called, like an engine.
 
 Every game has a full screen button. iPhones have no full screen for web pages, so
 there the game fills the browser window instead. A game that can change
