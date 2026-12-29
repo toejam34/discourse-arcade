@@ -140,6 +140,13 @@ export default class Sound {
     }
   }
 
+  // Keeps a recorded sound going for as long as it is asked for. See Effects.
+  hum(address, options) {
+    if (this.#ready()) {
+      this.#mixer.hum(address, options);
+    }
+  }
+
   // Turns the music down for a moment.
   duck(seconds) {
     this.#music?.duck?.(seconds);

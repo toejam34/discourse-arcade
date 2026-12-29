@@ -51,22 +51,27 @@
     font-size: 3em;
 
     &.--rocks {
-      background-image: url("/plugins/discourse-arcade/images/rocks.webp?v=0.21.0");
+      background-image: url("/plugins/discourse-arcade/images/rocks.webp?v=0.22.0");
     }
 
     &.--defence {
-      background-image: url("/plugins/discourse-arcade/images/defence.webp?v=0.21.0");
+      background-image: url("/plugins/discourse-arcade/images/defence.webp?v=0.22.0");
     }
 
     &.--epochs {
-      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.21.0");
+      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.22.0");
     }
 
     &.--breakers {
-      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.21.0");
+      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.22.0");
+    }
+
+    &.--mudlarks {
+      background-image: url("/plugins/discourse-arcade/images/mudlarks.webp?v=0.22.0");
     }
 
     &.--breakers,
+    &.--mudlarks,
     &.--rocks,
     &.--defence,
     &.--epochs {

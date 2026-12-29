@@ -45,6 +45,7 @@ module DiscourseArcade
         stage_group: 3,
       ),
       Game.new(key: "breakers", points_per_second: 3_000, burst_points: 150_000, stages: 5),
+      Game.new(key: "mudlarks", points_per_second: 1_500, burst_points: 60_000, stages: 8),
     ].freeze
 
     def self.all

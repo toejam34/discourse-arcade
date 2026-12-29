@@ -2,6 +2,7 @@ import { module, test } from "qunit";
 import Breakers from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/breakers";
 import Defence from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/defence";
 import Epochs from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/epochs";
+import Mudlarks from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/mudlarks";
 import Rocks from "discourse/plugins/discourse-arcade/discourse/lib/arcade/games/rocks";
 import Music, {
   frequency,
@@ -92,6 +93,7 @@ module("Discourse Arcade | Unit | music", function () {
       [Defence, [88.276, 88.276, 91.429]],
       [Epochs, [90.353, 90.353, 88.276]],
       [Breakers, [110.345, 98.182, 100.465]],
+      [Mudlarks, [88.276, 90.353, 87.273]],
     ].forEach(([game, seconds]) =>
       game.music.tracks.forEach(({ recording, loopStart, loopEnd }, index) =>
         assert.true(

@@ -121,12 +121,44 @@ describe "Arcade" do
     end
   end
 
+  it "starts Mudlarks with all of its recordings and pictures" do
+    sign_in(user)
+    visit("/arcade")
+    find(".arcade-card[data-game='mudlarks']").click
+    find(".arcade-player__play").click
+    expect(page).to have_css(".arcade-player[data-phase='playing']")
+    expect(page).to have_css(".arcade-scoreboard__stages-button", text: "Tracks")
+
+    root = File.expand_path("../..", __dir__)
+    says =
+      YAML.load_file("#{root}/config/locales/client.en.yml").dig(
+        *%w[en js arcade games mudlarks ui says],
+      )
+    lines = says.flat_map { |name, words| words.keys.map { |index| "#{name}-#{index}.mp3" } }
+    expect(Dir.children("#{root}/public/audio/mudlarks-voices")).to match_array(lines)
+
+    script = File.read("#{root}/assets/javascripts/discourse/lib/arcade/games/mudlarks/tracks.js")
+    tracks = script.scan(/^    key: "(\w+)"/).flatten
+    expect(tracks.size).to eq(8)
+    tracks
+      .product(%w[wide tall])
+      .each do |track, shape|
+        expect(File).to exist("#{root}/public/images/mudlarks/#{track}-#{shape}.webp")
+      end
+  end
+
   it "has a recording of every sound" do
     root = File.expand_path("../..", __dir__)
     scripts =
       Dir["#{root}/assets/javascripts/discourse/lib/arcade/games/**/*.js"].map { File.read(_1) }
     sets = scripts.flat_map { |script| script.scan(/new SoundSet\("([\w-]+)", \{(.*?)\n\}\)/m) }
-    expect(sets.map(&:first)).to contain_exactly("breakers", "defence", "epochs-sounds", "rocks")
+    expect(sets.map(&:first)).to contain_exactly(
+      "breakers",
+      "defence",
+      "epochs-sounds",
+      "mudlarks",
+      "rocks",
+    )
 
     sets.each do |folder, takes|
       wanted =
@@ -238,7 +270,7 @@ describe "Arcade" do
         })()
       JS
 
-    %w[rocks defence epochs breakers].each do |game|
+    %w[rocks defence epochs breakers mudlarks].each do |game|
       it "shows just as much of #{game} in full screen as before" do
         sign_in(user)
         [*screens, [820, 1100]].each do |width, height|
@@ -261,7 +293,7 @@ describe "Arcade" do
       end
     end
 
-    %w[rocks defence epochs breakers].each do |game|
+    %w[rocks defence epochs breakers mudlarks].each do |game|
       it "fills the screen with #{game}, also when the phone unfolds or turns" do
         sign_in(user)
         visit("/arcade/#{game}")

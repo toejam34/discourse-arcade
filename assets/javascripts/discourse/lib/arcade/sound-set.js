@@ -48,6 +48,11 @@ export default class SoundSet {
     });
   }
 
+  // Goes on for as long as it is called. See Effects for the options.
+  hum(sound, name, options) {
+    sound?.hum?.(this.#address(name), options);
+  }
+
   #file(name, take) {
     return take ? `${name}-${take + 1}` : name;
   }
