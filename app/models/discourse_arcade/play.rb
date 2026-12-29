@@ -77,3 +77,22 @@ module DiscourseArcade
     end
   end
 end
+
+# == Schema Information
+#
+# Table name: arcade_plays
+#
+#  id          :bigint           not null, primary key
+#  finished_at :datetime
+#  game_key    :string(100)      not null
+#  score       :integer
+#  scored_at   :datetime
+#  started_at  :datetime         not null
+#  user_id     :bigint           not null
+#
+# Indexes
+#
+#  index_arcade_plays_on_game_key_and_user_id_and_score  (game_key,user_id,score)
+#  index_arcade_plays_on_started_at                      (started_at) WHERE (finished_at IS NULL)
+#  index_arcade_plays_on_user_id                         (user_id)
+#

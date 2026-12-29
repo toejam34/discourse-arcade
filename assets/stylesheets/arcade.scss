@@ -339,6 +339,7 @@
 // Fills the screen, or the window where the browser has no full screen.
 .arcade-player.--full-screen {
   position: fixed;
+
   // A page that is zoomed in is undone here, see undoZoom in lib/arcade/fit.js.
   inset: var(--arcade-top, 0) auto auto var(--arcade-left, 0);
   transform: scale(var(--arcade-scale, 1));
@@ -389,7 +390,7 @@
   }
 
   // The same condition is in lib/arcade/fit.js.
-  @media (orientation: landscape) and (max-height: 560px) {
+  @media (orientation: landscape) and (height <= 560px) {
     display: grid;
     grid-template-columns: 7.7em minmax(0, 1fr) auto;
     grid-template-rows: minmax(0, 1fr);

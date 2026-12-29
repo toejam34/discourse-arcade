@@ -151,6 +151,7 @@ module("Discourse Arcade | Unit | mudlarks", function () {
     ]);
     assert.true(Number.isInteger(game.score));
     assert.strictEqual(game.trackIndex, 1);
+    assert.strictEqual(game.track.index, 0, "still shows the finished track");
   });
 
   test("coming last costs a truck, and without trucks it is over", function (assert) {

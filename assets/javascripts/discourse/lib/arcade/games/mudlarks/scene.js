@@ -100,9 +100,9 @@ export default class Scene {
 
   // --- the race ---
 
-  drawTrack(context, { trackIndex }) {
+  drawTrack(context, { track }) {
     const { view } = this;
-    const name = `${TRACKS[trackIndex].key}-${view.name}`;
+    const name = `${track.key}-${view.name}`;
     const picture = PICTURES.picture(name);
     const height = view.height - view.top;
     if (picture) {
