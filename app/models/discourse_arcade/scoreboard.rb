@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 module DiscourseArcade
-  # The best score of each member for one game, or for one stage of it, over one
-  # period.
+  # The best scores for one game, or for one stage of it, over one period. A
+  # member can be on it more than once.
   class Scoreboard
     PERIODS = %w[all month week].freeze
     LIMIT = 10
@@ -26,10 +26,11 @@ module DiscourseArcade
       SQL
     end
 
+    # Their best one.
     def for_user(user)
       entries(DB.query(<<~SQL, **sql_params, user_id: user.id)).first
         #{ranked_cte}
-        SELECT * FROM ranked WHERE user_id = :user_id
+        SELECT * FROM ranked WHERE user_id = :user_id ORDER BY position LIMIT 1
       SQL
     end
 
@@ -51,11 +52,15 @@ module DiscourseArcade
     # Whoever reached a score first ranks above others who only equal it.
     def ranked_cte
       time = stage ? "finished_at" : "scored_at"
+      id = stage ? "play_id" : "id"
       <<~SQL
-        WITH best AS (
-          SELECT DISTINCT ON (plays.user_id)
-            plays.#{stage ? "play_id" : "id"} AS play_id, plays.user_id, plays.score,
-            plays.#{time} AS finished_at
+        WITH ranked AS (
+          SELECT
+            plays.#{id} AS play_id, plays.user_id, plays.score,
+            plays.#{time} AS finished_at,
+            ROW_NUMBER() OVER (
+              ORDER BY plays.score DESC, plays.#{time}, plays.#{id}
+            ) AS position
           FROM #{stage ? StageScore.table_name : Play.table_name} plays
           JOIN users ON users.id = plays.user_id
           WHERE plays.game_key = :game_key
@@ -65,12 +70,6 @@ module DiscourseArcade
             #{"AND plays.#{time} >= :since" if since}
             AND users.active
             AND (users.suspended_till IS NULL OR users.suspended_till <= :now)
-          ORDER BY plays.user_id, plays.score DESC, plays.#{time}, plays.id
-        ),
-        ranked AS (
-          SELECT best.*,
-            ROW_NUMBER() OVER (ORDER BY score DESC, finished_at, play_id) AS position
-          FROM best
         )
       SQL
     end
