@@ -23,6 +23,26 @@
     gap: 1em;
     margin: 0;
     list-style: none;
+
+    // Three to a row on wide screens. When the last row would come up short, its
+    // games get wider so that the row is still full.
+    @media (width >= 1200px) {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+
+      > li {
+        grid-column: span 2;
+
+        // One left over: the last four games go two by two
+        &:nth-last-child(4):nth-child(3n + 1),
+        &:nth-last-child(4):nth-child(3n + 1) ~ li,
+
+        // Two left over
+        &:nth-last-child(2):nth-child(3n + 1),
+        &:nth-last-child(2):nth-child(3n + 1) ~ li {
+          grid-column: span 3;
+        }
+      }
+    }
   }
 }
 
@@ -51,23 +71,23 @@
     font-size: 3em;
 
     &.--rocks {
-      background-image: url("/plugins/discourse-arcade/images/rocks.webp?v=0.22.0");
+      background-image: url("/plugins/discourse-arcade/images/rocks.webp?v=0.22.1");
     }
 
     &.--defence {
-      background-image: url("/plugins/discourse-arcade/images/defence.webp?v=0.22.0");
+      background-image: url("/plugins/discourse-arcade/images/defence.webp?v=0.22.1");
     }
 
     &.--epochs {
-      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.22.0");
+      background-image: url("/plugins/discourse-arcade/images/epochs.webp?v=0.22.1");
     }
 
     &.--breakers {
-      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.22.0");
+      background-image: url("/plugins/discourse-arcade/images/breakers.webp?v=0.22.1");
     }
 
     &.--mudlarks {
-      background-image: url("/plugins/discourse-arcade/images/mudlarks.webp?v=0.22.0");
+      background-image: url("/plugins/discourse-arcade/images/mudlarks.webp?v=0.22.1");
     }
 
     &.--breakers,
@@ -89,9 +109,14 @@
     padding: 1em;
   }
 
+  .arcade-card__name,
+  .arcade-card__player {
+    color: var(--primary);
+  }
+
   &__name {
     font-family: var(--heading-font-family);
-    font-size: var(--font-up-2);
+    font-size: var(--font-up-3);
     font-weight: bold;
   }
 
